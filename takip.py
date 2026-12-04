@@ -172,8 +172,8 @@ def ilan_metni(ilan: Ilan) -> str:
 # ----------------------------------------------------------------- bildirim
 
 def telegram_gonder(mesaj_html: str) -> None:
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+    token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
     if not (token and chat_id):
         return
     r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", timeout=30, data={
@@ -184,15 +184,16 @@ def telegram_gonder(mesaj_html: str) -> None:
 
 
 def eposta_gonder(konu: str, govde_html: str) -> None:
-    adres = os.environ.get("EMAIL_ADRES")
-    sifre = os.environ.get("EMAIL_UYGULAMA_SIFRESI")
+    # Telefondan yapıştırırken eklenen boşluk/satır sonlarını temizle
+    adres = (os.environ.get("EMAIL_ADRES") or "").strip()
+    sifre = re.sub(r"\s+", "", os.environ.get("EMAIL_UYGULAMA_SIFRESI") or "")
     if not (adres and sifre):
         return
-    alici = os.environ.get("EMAIL_ALICI") or adres
+    alici = (os.environ.get("EMAIL_ALICI") or "").strip() or adres
     msg = MIMEText(govde_html, "html", "utf-8")
     msg["Subject"], msg["From"], msg["To"] = konu, adres, alici
     with smtplib.SMTP_SSL(os.environ.get("SMTP_SUNUCU", "smtp.gmail.com"), 465, timeout=30) as s:
-        s.login(adres, sifre.replace(" ", ""))
+        s.login(adres, sifre)
         s.sendmail(adres, [a.strip() for a in alici.split(",")], msg.as_string())
 
 
