@@ -229,7 +229,16 @@ def durum_yaz(durum: dict) -> None:
     DURUM_DOSYASI.write_text(json.dumps(durum, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def kanal_var() -> bool:
+    return bool((os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"))
+                or (os.environ.get("EMAIL_ADRES") and os.environ.get("EMAIL_UYGULAMA_SIFRESI")))
+
+
 def calistir(deneme: bool = False, bugun: dt.date | None = None) -> int:
+    if not deneme and not kanal_var():
+        # Kanal kurulmadan ilanlar "görüldü" sayılırsa, kurulumdan sonra bildirilmezler.
+        print("UYARI: Telegram veya e-posta ayarlanmamış; deneme modunda çalışılıyor, hiçbir şey kaydedilmiyor.")
+        deneme = True
     ayar = yaml.safe_load(AYAR_DOSYASI.read_text(encoding="utf-8"))
     durum = durum_oku()
     ilk_calisma = not durum["gorulen"]

@@ -98,6 +98,7 @@ class AkisTest(unittest.TestCase):
              mock.patch.object(takip, "ilan_metni", side_effect=lambda i: metinler[i.anahtar]), \
              mock.patch.object(takip, "telegram_gonder") as tg, \
              mock.patch.object(takip, "eposta_gonder") as ep, \
+             mock.patch.object(takip, "kanal_var", return_value=True), \
              mock.patch.object(takip.time, "sleep"):
             takip.calistir(bugun=dt.date(2026, 12, 4))
         return tg, ep
@@ -113,6 +114,13 @@ class AkisTest(unittest.TestCase):
 
         tg2, ep2 = self._calistir()
         self.assertEqual((tg2.call_count, ep2.call_count), (0, 0))
+
+    def test_kanal_yoksa_kaydetmez(self):
+        with mock.patch.object(takip, "DURUM_DOSYASI", self.tmp), \
+             mock.patch.object(takip, "kanal_var", return_value=False), \
+             mock.patch.object(takip, "universite_ilanlari", return_value=[]):
+            takip.calistir(bugun=dt.date(2026, 12, 4))
+        self.assertFalse(self.tmp.exists())
 
     def test_okunamayan_bildirimi_kapatilabilir(self):
         tg, _ = self._calistir({**AYAR, "okunamayanlari_bildir": False})
