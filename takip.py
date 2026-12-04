@@ -91,11 +91,17 @@ def eslestir(metin: str, ayar: dict) -> Sonuc:
 
     bulunan = []
     for blok in kadro_bloklari(metin):
-        n = normalize(blok)
-        if any(u in n for u in unvanlar) and any(b in n for b in bolumler):
-            ozet = re.sub(r"\s+", " ", blok)[:300]
-            if ozet not in bulunan:
-                bulunan.append(ozet)
+        duz = re.sub(r"\s+", " ", blok).strip()
+        n = normalize(duz)  # harf sayısı korunur, konumlar 'duz' ile aynıdır
+        if not any(u in n for u in unvanlar):
+            continue
+        konum = min((n.find(b) for b in bolumler if b in n), default=-1)
+        if konum < 0:
+            continue
+        bas = max(0, konum - 100)
+        ozet = ("…" if bas else "") + duz[bas:bas + 280] + ("…" if bas + 280 < len(duz) else "")
+        if ozet not in bulunan:
+            bulunan.append(ozet)
     return Sonuc(bool(bulunan), satirlar=bulunan)
 
 
