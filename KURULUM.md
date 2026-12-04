@@ -58,9 +58,9 @@ Bu bilgiler GitHub'da şifreli saklanır. Dosyalara yazılmaz ve başkaları gö
 ## 5. Deneyin
 
 1. Depoda **Actions** sekmesine gidin ve **Arş. Gör. ilan takibi**'ni seçin.
-2. **Run workflow**'a basın, **Sadece test bildirimi gönder** kutusunu işaretleyin ve çalıştırın.
+2. **Run workflow**a basın, **mod** olarak `test_bildirimi` seçin ve çalıştırın.
    Telegram'a ve e-postanıza test mesajı gelmelidir.
-3. Aynısını kutu işaretlenmeden bir kez daha çalıştırın. Bu, ilk taramayı yapar ve şu anda açık olan,
+3. Aynısını **mod** `normal` seçerek bir kez daha çalıştırın. Bu, ilk taramayı yapar ve şu anda açık olan,
    filtrenize uyan ilanları (en fazla 20 tane) gönderir.
 
 Bundan sonra sistem kendi kendine çalışır.
