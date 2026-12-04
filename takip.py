@@ -192,9 +192,29 @@ def eposta_gonder(konu: str, govde_html: str) -> None:
     alici = (os.environ.get("EMAIL_ALICI") or "").strip() or adres
     msg = MIMEText(govde_html, "html", "utf-8")
     msg["Subject"], msg["From"], msg["To"] = konu, adres, alici
-    with smtplib.SMTP_SSL(os.environ.get("SMTP_SUNUCU", "smtp.gmail.com"), 465, timeout=30) as s:
-        s.login(adres, sifre)
-        s.sendmail(adres, [a.strip() for a in alici.split(",")], msg.as_string())
+    sunucu = os.environ.get("SMTP_SUNUCU", "smtp.gmail.com")
+    alicilar = [a.strip() for a in alici.split(",")]
+    try:
+        with smtplib.SMTP_SSL(sunucu, 465, timeout=30) as s:
+            s.login(adres, sifre)
+            s.sendmail(adres, alicilar, msg.as_string())
+    except smtplib.SMTPServerDisconnected:
+        # Bazı ağlarda 465 portu kesilir; 587 + STARTTLS ile tekrar dene
+        with smtplib.SMTP(sunucu, 587, timeout=30) as s:
+            s.starttls()
+            s.login(adres, sifre)
+            s.sendmail(adres, alicilar, msg.as_string())
+
+
+def eposta_kontrol() -> None:
+    """Gizli değerleri göstermeden biçimlerini kontrol eder."""
+    adres = (os.environ.get("EMAIL_ADRES") or "").strip()
+    sifre = re.sub(r"\s+", "", os.environ.get("EMAIL_UYGULAMA_SIFRESI") or "")
+    print(f"E-posta adresi: {'var' if adres else 'YOK'}, '@' içeriyor: {'@' in adres}, "
+          f"gmail.com ile bitiyor: {adres.lower().endswith('@gmail.com')}, "
+          f"yalnızca ASCII: {adres.isascii()}")
+    print(f"Uygulama şifresi: uzunluk {len(sifre)} (16 olmalı), yalnızca harf: {sifre.isalpha()}, "
+          f"yalnızca ASCII: {sifre.isascii()}")
 
 
 def ilan_mesaji(ilan: Ilan, sonuc: Sonuc) -> str:
@@ -297,6 +317,7 @@ if __name__ == "__main__":
     p.add_argument("--test-bildirimi", action="store_true")
     a = p.parse_args()
     if a.test_bildirimi:
+        eposta_kontrol()
         telegram_gonder("✅ Arş. Gör. ilan takip sistemi çalışıyor. Bildirimler bu sohbete gelecek.")
         eposta_gonder("Arş. Gör. ilan takip - test", "✅ Sistem çalışıyor. Bildirimler bu adrese gelecek.")
         print("Test bildirimi gönderildi (ayarlanan kanallara).")
