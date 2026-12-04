@@ -70,6 +70,30 @@ class EslestirTest(unittest.TestCase):
         self.assertTrue(takip.eslestir(metin, AYAR).eslesti)
 
 
+class SiraNoTest(unittest.TestCase):
+    # Burdur MAKÜ ilanında görülen biçim: kadrolar 1, 2, 3... sıra numarasıyla başlar
+    METIN = GIRIS + """İlan Sıra No Birim Bölüm Program Unvan Adet ALES Şartlar
+1 Bucak İşletme Fakültesi İşletme Yönetim ve Organizasyon Araştırma Görevlisi 5 1
+Eşit Ağırlık 70 50 İşletme alanında tezli yüksek lisans yapıyor olmak.
+2 Mühendislik-Mimarlık Fakültesi Peyzaj Mimarlığı Peyzaj Planlama Araştırma
+Görevlisi 5 1 Sayısal 70 50 Peyzaj Mimarlığı Bölümü mezunu olmak.
+3 Bucak Emin Gülmez MYO Muhasebe Öğr. Gör. 3 1 Eşit Ağırlık 70
+4 Gölhisar Uygulamalı Bilimler YO Arıcılık Öğr. Gör. (Ders Vermekle Görevli) 3 1
+Sayısal 70 - Ziraat veya Veteriner Fakültesi mezunu olup Zootekni alanında tezli
+yüksek lisans yapmış olmak.
+5 Burdur Gıda Tarım ve Hayvancılık MYO Bitkisel Üretim Öğr. Gör. 3 1
+"""
+
+    def test_baska_kadronun_unvani_karismaz(self):
+        self.assertFalse(takip.eslestir(self.METIN, AYAR).eslesti)
+
+    def test_ayni_kadrodaysa_eslesir(self):
+        metin = self.METIN.replace("Arıcılık Öğr. Gör. (Ders Vermekle Görevli)", "Arıcılık Arş. Gör.")
+        s = takip.eslestir(metin, AYAR)
+        self.assertTrue(s.eslesti)
+        self.assertIn("Zootekni", s.satirlar[0])
+
+
 class SonBasvuruTest(unittest.TestCase):
     Y = dt.date(2026, 12, 3)
 

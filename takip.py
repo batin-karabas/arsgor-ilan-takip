@@ -68,24 +68,44 @@ class Sonuc:
 
 
 KADRO_KODU = re.compile(r"^\s*\d{2,4}\s*[-/.]\s*\d{1,4}\b")
+SIRA_NO = re.compile(r"^\s*(\d{1,3})\s*[-.)]?\s+[A-ZÇĞİÖŞÜ]")
+YAKINLIK = 250  # blok yoksa: unvan ile bölüm en fazla bu kadar karakter uzak olabilir
 
 
-def kadro_bloklari(metin: str) -> list[str]:
-    """Metni kadro kayıtlarına böler.
+def _parcala(satirlar: list[str], baslangiclar: list[int]) -> list[str]:
+    bloklar = []
+    for k, bas in enumerate(baslangiclar):
+        son = baslangiclar[k + 1] if k + 1 < len(baslangiclar) else min(len(satirlar), bas + 8)
+        bloklar.append(" ".join(satirlar[bas:son]))
+    return bloklar
 
-    Resmî Gazete ilanlarında her kadro genelde '26-086 Fakülte Bölüm ... Arş. Gör.'
-    gibi bir ilan koduyla başlar ve sonraki satırlara taşar. Kod yoksa, unvanın
-    geçtiği satırın çevresindeki satırlar blok kabul edilir.
+
+def kadro_bloklari(metin: str) -> tuple[list[str], bool]:
+    """Metni kadro kayıtlarına böler; (bloklar, kesin_mi) döndürür.
+
+    1) '26-086 Fakülte Bölüm ... Arş. Gör.' gibi ilan koduyla başlayan kayıtlar,
+    2) '1 Fakülte ...', '2 ...' gibi artan sıra numarasıyla başlayan satırlar,
+    3) hiçbiri yoksa unvanın çevresindeki satırlar (kesin değil).
     """
     satirlar = [s.strip() for s in metin.splitlines() if s.strip()]
-    baslangiclar = [i for i, s in enumerate(satirlar) if KADRO_KODU.match(s)]
-    if len(baslangiclar) >= 3:
-        bloklar = []
-        for k, bas in enumerate(baslangiclar):
-            son = baslangiclar[k + 1] if k + 1 < len(baslangiclar) else min(len(satirlar), bas + 8)
-            bloklar.append(" ".join(satirlar[bas:son]))
-        return bloklar
-    return [" ".join(satirlar[max(0, i - 3):i + 5]) for i in range(len(satirlar))]
+    kodlu = [i for i, s in enumerate(satirlar) if KADRO_KODU.match(s)]
+    if len(kodlu) >= 3:
+        return _parcala(satirlar, kodlu), True
+    sirali, beklenen = [], 1
+    for i, s in enumerate(satirlar):
+        m = SIRA_NO.match(s)
+        if m and int(m.group(1)) == beklenen:
+            sirali.append(i)
+            beklenen += 1
+    if len(sirali) >= 3:
+        return _parcala(satirlar, sirali), True
+    return [" ".join(satirlar[max(0, i - 3):i + 5]) for i in range(len(satirlar))], False
+
+
+def _yakin_mi(n: str, unvanlar: list[str], bolum: str) -> bool:
+    u_konum = [m.start() for u in unvanlar for m in re.finditer(re.escape(u), n)]
+    b_konum = [m.start() for m in re.finditer(re.escape(bolum), n)]
+    return any(abs(x - y) <= YAKINLIK for x in u_konum for y in b_konum)
 
 
 def eslestir(metin: str, ayar: dict) -> Sonuc:
@@ -95,12 +115,14 @@ def eslestir(metin: str, ayar: dict) -> Sonuc:
         return Sonuc(eslesti=False, okunamadi=True)
 
     bulunan = []
-    for blok in kadro_bloklari(metin):
+    bloklar, kesin = kadro_bloklari(metin)
+    for blok in bloklar:
         duz = re.sub(r"\s+", " ", blok).strip()
         n = normalize(duz)  # harf sayısı korunur, konumlar 'duz' ile aynıdır
         if not any(u in n for u in unvanlar):
             continue
-        konum = min((n.find(b) for b in bolumler if b in n), default=-1)
+        uyan = [b for b in bolumler if b in n and (kesin or _yakin_mi(n, unvanlar, b))]
+        konum = min((n.find(b) for b in uyan), default=-1)
         if konum < 0:
             continue
         bas = max(0, konum - 100)
