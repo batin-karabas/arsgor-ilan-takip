@@ -189,7 +189,7 @@ def cesitli_ilanlar_sayfasi(gun: dt.date) -> tuple[str, str] | None:
     """O günün 'Çeşitli İlânlar' sayfasının (adres, html) ikilisini döndürür."""
     d = gun.strftime("%Y%m%d")
     klasor = f"{RG}/{gun:%Y}/{gun:%m}"
-    for no in range(1, 10):
+    for no in (4, 3, 5, 2, 6, 1, 7, 8, 9):  # genelde 4 numaralı bölüm
         url = f"{klasor}/{d}-{no}.htm"
         r = _get(url)
         if r is None or not r.content:
@@ -226,7 +226,7 @@ def ocr_metni(pdf: bytes, en_fazla_sayfa: int = 12) -> str:
     with tempfile.TemporaryDirectory() as klasor:
         pdf_yolu = Path(klasor) / "ilan.pdf"
         pdf_yolu.write_bytes(pdf)
-        subprocess.run(["pdftoppm", "-r", "250", "-gray", "-png", "-l", str(en_fazla_sayfa),
+        subprocess.run(["pdftoppm", "-r", "200", "-gray", "-png", "-l", str(en_fazla_sayfa),
                         str(pdf_yolu), str(Path(klasor) / "s")], check=False, timeout=300,
                        capture_output=True)
         parcalar = []
@@ -400,15 +400,25 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None) -> int:
     bugun = bugun or dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).date()
 
     yeniler: list[Ilan] = []
+    taranan = set() if deneme else set(durum.get("taranan_gunler", []))
     for geri in range(int(ayar.get("gun_sayisi", 7))):
-        for ilan in universite_ilanlari(bugun - dt.timedelta(days=geri)):
+        gun = bugun - dt.timedelta(days=geri)
+        if geri >= 2 and gun.isoformat() in taranan:
+            continue  # eski günler bir kez tam tarandıysa tekrar indirilmez
+        ilanlar = universite_ilanlari(gun)
+        print(f"{gun:%d.%m.%Y}: {len(ilanlar)} üniversite ilanı")
+        for ilan in ilanlar:
             if ilan.anahtar not in gorulen:
                 yeniler.append(ilan)
                 gorulen.add(ilan.anahtar)
+        taranan.add(gun.isoformat())
+    sinir = (bugun - dt.timedelta(days=30)).isoformat()
+    durum["taranan_gunler"] = sorted(g for g in taranan if g >= sinir)
     print(f"{len(yeniler)} yeni üniversite ilanı bulundu.")
 
     mesajlar, okunamayan = [], []
-    for ilan in yeniler:
+    for sira, ilan in enumerate(yeniler, 1):
+        print(f"  [{sira}/{len(yeniler)}] {ilan.kurum} ({ilan.anahtar})")
         try:
             metin = ilan_metni(ilan)
         except Exception as hata:  # tek bir bozuk PDF tüm çalışmayı durdurmasın

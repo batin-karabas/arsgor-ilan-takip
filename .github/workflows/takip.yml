@@ -24,7 +24,7 @@ concurrency:
 jobs:
   takip:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -43,11 +43,11 @@ jobs:
           EMAIL_ALICI: ${{ secrets.EMAIL_ALICI }}
         run: |
           if [ "${{ inputs.mod }}" = "test_bildirimi" ]; then
-            python takip.py --test-bildirimi
+            python -u takip.py --test-bildirimi
           elif [ "${{ inputs.mod }}" = "deneme" ]; then
-            python takip.py --deneme
+            python -u takip.py --deneme
           else
-            python takip.py
+            python -u takip.py
           fi
       - name: Görülen ilanları kaydet
         run: |
