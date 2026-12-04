@@ -1,0 +1,48 @@
+# ---------------------------------------------------------------
+#  Araştırma Görevlisi İlan Takip - AYARLAR
+#  Bu dosyayı GitHub üzerinde düzenleyerek takip ettiğiniz
+#  bölümleri değiştirebilirsiniz. Satır başındaki "#" o satırı
+#  devre dışı bırakır.
+# ---------------------------------------------------------------
+
+# ilan.gov.tr'de aranacak ifadeler
+arama_ifadeleri:
+  - "araştırma görevlisi"
+
+# Kadro unvanı bu ifadelerden birini içermeli
+# (büyük/küçük harf ve Türkçe karakter farkı önemsizdir)
+unvan_ifadeleri:
+  - "araştırma görevlisi"
+  - "arş. gör"
+  - "arş.gör"
+  - "ars. gor"
+
+# TAKİP EDİLEN BÖLÜMLER / ANABİLİM DALLARI
+# İlandaki Arş. Gör. kadrosunun satırında bunlardan biri geçerse bildirim gelir.
+# İstemediklerinizin başına "#" koyun, yenilerini ekleyin.
+bolumler:
+  - "tarla bitkileri"
+  - "bahçe bitkileri"
+  - "bitki koruma"
+  - "toprak bilimi"
+  - "bitki besleme"
+  - "zootekni"
+  - "tarım ekonomisi"
+  - "tarımsal yapılar"
+  - "tarım makineleri"
+  - "biyosistem mühendisliği"
+  - "peyzaj mimarlığı"
+  - "su ürünleri"
+  - "gıda mühendisliği"
+  - "süt teknolojisi"
+  - "tarımsal biyoteknoloji"
+  - "tarımsal sulama"
+  - "ziraat fakültesi"
+  - "tarım bilimleri"
+
+# İlan metni okunamazsa (ör. ilan sadece resim/PDF ise) yine de bildirilsin mi?
+# true: "bölüm bilgisi okunamadı, kontrol edin" notuyla bildirir.
+okunamayanlari_bildir: true
+
+# Her çalışmada kaç sayfa (sayfa başı 50 ilan) taransın
+sayfa_sayisi: 3
