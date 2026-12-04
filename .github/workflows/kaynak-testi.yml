@@ -5,16 +5,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
+          set +e
           UA="arsgor-ilan-takip/1.0 (kisisel ilan bildirim betigi)"
-          for u in \
-            https://www.resmigazete.gov.tr/ \
-            https://www.resmigazete.gov.tr/eskiler/2026/12/20261204.htm \
-            https://www.resmigazete.gov.tr/eskiler/2026/12/20261203.htm \
-            https://www.yok.gov.tr/ \
-            https://akademikpersonel.org/ \
-            https://www.ilan.gov.tr/ ; do
-            code=$(curl -s -m 40 -A "$UA" -o /tmp/p.html -w '%{http_code}' "$u")
-            echo "=== $u -> $code ($(wc -c < /tmp/p.html) bayt)"
-            grep -oiE 'href="[^"]*(ilan|eskiler)[^"]*"[^<]{0,0}' /tmp/p.html | head -15
-            grep -oiE '[^<>]{0,80}(Öğretim Elemanı|Araştırma Görevlisi|Rektörlüğünden)[^<>]{0,80}' /tmp/p.html | head -10
+          mkdir -p out
+          for d in 20261204 20261203 20261202; do
+            y=${d:0:4}; m=${d:4:2}
+            curl -s -m 40 -A "$UA" -o out/$d-ana.htm "https://www.resmigazete.gov.tr/eskiler/$y/$m/$d.htm"
+            curl -s -m 40 -A "$UA" -o out/$d-ilan.htm "https://www.resmigazete.gov.tr/ilanlar/eskiilanlar/$y/$m/$d.htm"
+            for i in 1 2 3 4 5 6 7; do
+              curl -s -m 40 -A "$UA" -o out/$d-ilan-$i.htm "https://www.resmigazete.gov.tr/ilanlar/eskiilanlar/$y/$m/$d-$i.htm"
+            done
           done
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sayfalar
+          path: out
