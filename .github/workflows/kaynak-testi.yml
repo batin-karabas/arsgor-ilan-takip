@@ -1,0 +1,20 @@
+name: kaynak testi (gecici)
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          UA="arsgor-ilan-takip/1.0 (kisisel ilan bildirim betigi)"
+          for u in \
+            https://www.resmigazete.gov.tr/ \
+            https://www.resmigazete.gov.tr/eskiler/2026/12/20261204.htm \
+            https://www.resmigazete.gov.tr/eskiler/2026/12/20261203.htm \
+            https://www.yok.gov.tr/ \
+            https://akademikpersonel.org/ \
+            https://www.ilan.gov.tr/ ; do
+            code=$(curl -s -m 40 -A "$UA" -o /tmp/p.html -w '%{http_code}' "$u")
+            echo "=== $u -> $code ($(wc -c < /tmp/p.html) bayt)"
+            grep -oiE 'href="[^"]*(ilan|eskiler)[^"]*"[^<]{0,0}' /tmp/p.html | head -15
+            grep -oiE '[^<>]{0,80}(Öğretim Elemanı|Araştırma Görevlisi|Rektörlüğünden)[^<>]{0,80}' /tmp/p.html | head -10
+          done
