@@ -90,6 +90,10 @@ Büyük/küçük harf ve Türkçe karakter farkı önemsizdir (`TARLA BİTKİLER
 - **Kapsam:** Resmî Gazete'de yayımlanmayıp yalnızca üniversitenin kendi sitesinde veya ilan.gov.tr'de
   yayımlanan ilanlar kaçabilir. (ilan.gov.tr otomatik erişime izin vermiyor.)
 - **Hata olursa:** Resmî Gazete'ye ulaşılamazsa çalışma kırmızı ✗ ile biter ve GitHub size otomatik e-posta atar.
+- **Bildirim gönderilemezse:** Bir bildirim ne Telegram'dan ne e-postadan gidebildiyse ilanlar "görüldü" sayılmaz;
+  bir sonraki çalışmada yeniden gönderilir (bazı mesajlar iki kez gelebilir ama ilan kaçmaz). Kanallardan yalnızca
+  biri bozuksa bildirimler diğerinden gelir. Her iki durumda da çalışma ✗ ile biter ve GitHub size e-posta atar.
+  Sorunu bulmak için **mod** `test_bildirimi` ile çalıştırın; hangi kanalın gönderemediği yazar.
 - **60 gün kuralı:** GitHub, 60 gün boyunca hiç değişiklik olmayan depolarda zamanlanmış çalışmaları
   durdurur. Sistem yeni ilan gördükçe ve her haftalık özette kayıt dosyasını güncellediği için bu genelde sorun olmaz.
   Durursa **Actions** sekmesindeki **Enable workflow** düğmesine basmanız yeterlidir.

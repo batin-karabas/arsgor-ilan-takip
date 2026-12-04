@@ -282,39 +282,95 @@ def ilan_metni(ilan: Ilan) -> str:
 
 # ----------------------------------------------------------------- bildirim
 
-def telegram_gonder(mesaj_html: str) -> None:
+def duz_metin(mesaj_html: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", mesaj_html))
+
+
+def _telegram_istek(token: str, veri: dict) -> requests.Response:
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    for deneme in range(3):
+        r = requests.post(url, timeout=30, data=veri)
+        if r.status_code != 429 and r.status_code < 500:
+            return r
+        # Çok sık gönderim (429) ya da Telegram'da geçici sorun: bekleyip tekrar dene
+        try:
+            bekle = int(r.json().get("parameters", {}).get("retry_after", 5))
+        except ValueError:
+            bekle = 5
+        time.sleep(min(bekle, 60) * (deneme + 1))
+    return r
+
+
+def telegram_gonder(mesaj_html: str) -> bool | None:
+    """Gönderildiyse True, gönderilemediyse False, Telegram ayarlanmamışsa None döndürür."""
     token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
     chat_id = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
     if not (token and chat_id):
-        return
-    r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", timeout=30, data={
-        "chat_id": chat_id, "text": mesaj_html[:4000], "parse_mode": "HTML",
-        "disable_web_page_preview": "true"})
-    if not r.ok:
-        print(f"Telegram hatası: {r.status_code} {r.text[:200]}", file=sys.stderr)
+        return None
+    ortak = {"chat_id": chat_id, "disable_web_page_preview": "true"}
+    try:
+        if len(mesaj_html) <= 4000:
+            r = _telegram_istek(token, {**ortak, "text": mesaj_html, "parse_mode": "HTML"})
+            if r.ok:
+                return True
+            print(f"Telegram hatası: {r.status_code} {r.text[:200]}", file=sys.stderr)
+            if r.status_code != 400:  # 400 = biçim hatası; düz metinle tekrar denenir
+                return False
+        # Çok uzun ya da HTML'i reddedilen mesaj: etiketsiz düz metin olarak gönder
+        r = _telegram_istek(token, {**ortak, "text": duz_metin(mesaj_html)[:4000]})
+        if r.ok:
+            return True
+        print(f"Telegram hatası (düz metin): {r.status_code} {r.text[:200]}", file=sys.stderr)
+    except requests.RequestException as hata:
+        print(f"Telegram'a ulaşılamadı: {type(hata).__name__}", file=sys.stderr)
+    return False
 
 
-def eposta_gonder(konu: str, govde_html: str) -> None:
+def eposta_gonder(konu: str, govde_html: str) -> bool | None:
+    """Gönderildiyse True, gönderilemediyse False, e-posta ayarlanmamışsa None döndürür."""
     # Telefondan yapıştırırken eklenen boşluk/satır sonlarını temizle
     adres = (os.environ.get("EMAIL_ADRES") or "").strip()
     sifre = re.sub(r"\s+", "", os.environ.get("EMAIL_UYGULAMA_SIFRESI") or "")
     if not (adres and sifre):
-        return
+        return None
     alici = (os.environ.get("EMAIL_ALICI") or "").strip() or adres
     msg = MIMEText(govde_html, "html", "utf-8")
     msg["Subject"], msg["From"], msg["To"] = konu, adres, alici
     sunucu = os.environ.get("SMTP_SUNUCU", "smtp.gmail.com")
     alicilar = [a.strip() for a in alici.split(",")]
     try:
-        with smtplib.SMTP_SSL(sunucu, 465, timeout=30) as s:
-            s.login(adres, sifre)
-            s.sendmail(adres, alicilar, msg.as_string())
-    except smtplib.SMTPServerDisconnected:
-        # Bazı ağlarda 465 portu kesilir; 587 + STARTTLS ile tekrar dene
-        with smtplib.SMTP(sunucu, 587, timeout=30) as s:
-            s.starttls()
-            s.login(adres, sifre)
-            s.sendmail(adres, alicilar, msg.as_string())
+        try:
+            with smtplib.SMTP_SSL(sunucu, 465, timeout=30) as s:
+                s.login(adres, sifre)
+                s.sendmail(adres, alicilar, msg.as_string())
+        except smtplib.SMTPServerDisconnected:
+            # Bazı ağlarda 465 portu kesilir; 587 + STARTTLS ile tekrar dene
+            with smtplib.SMTP(sunucu, 587, timeout=30) as s:
+                s.starttls()
+                s.login(adres, sifre)
+                s.sendmail(adres, alicilar, msg.as_string())
+        return True
+    except (smtplib.SMTPException, OSError) as hata:  # gizli değerler yazdırılmaz
+        print(f"E-posta gönderilemedi: {type(hata).__name__}: {str(hata)[:200]}", file=sys.stderr)
+        return False
+
+
+def hepsini_gonder(mesajlar: list[str], konu: str) -> tuple[bool, bool]:
+    """Mesajları tüm kanallardan gönderir; (hepsi_ulasti, bir_kanal_bozuk) döndürür.
+
+    Bir mesaj en az bir kanaldan gittiyse ulaşmış sayılır (e-posta tüm mesajları tek
+    seferde taşır, Telegram her birini ayrı gönderir).
+    """
+    if not mesajlar:
+        return True, False
+    tg = []
+    for m in mesajlar:
+        tg.append(telegram_gonder(m))
+        time.sleep(1)
+    ep = eposta_gonder(konu, "<br><br>".join(m.replace("\n", "<br>") for m in mesajlar))
+    ulasti = all(t is True or ep is True for t in tg)
+    bozuk = ep is False or any(t is False for t in tg)
+    return ulasti, bozuk
 
 
 def eposta_kontrol() -> None:
@@ -612,22 +668,28 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None, ozet_zorla: boo
 
     if deneme:
         for m in mesajlar + ([ozet] if ozet else []):
-            print("-" * 60 + "\n" + html.unescape(re.sub(r"<[^>]+>", "", m)))
+            print("-" * 60 + "\n" + duz_metin(m))
         return 0
 
-    for m in mesajlar:
-        telegram_gonder(m)
-        time.sleep(1)
-    if mesajlar:
-        govde = "<br><br>".join(m.replace("\n", "<br>") for m in mesajlar)
-        konu = "Yeni Arş. Gör. ilanları"
-        if all(m.startswith("⏰ <b>HATIRLATMA") for m in mesajlar):
-            konu = "Hatırlatma: Arş. Gör. son başvuru yaklaşıyor"
-        eposta_gonder(konu, govde)
+    konu = "Yeni Arş. Gör. ilanları"
+    if mesajlar and all(m.startswith("⏰ <b>HATIRLATMA") for m in mesajlar):
+        konu = "Hatırlatma: Arş. Gör. son başvuru yaklaşıyor"
+    ulasti, bozuk = hepsini_gonder(mesajlar, konu)
     if ozet:
-        telegram_gonder(ozet)
-        eposta_gonder("Haftalık özet: Arş. Gör. ilanları", ozet.replace("\n", "<br>"))
+        ozet_ulasti, ozet_bozuk = hepsini_gonder([ozet], "Haftalık özet: Arş. Gör. ilanları")
+        ulasti, bozuk = ulasti and ozet_ulasti, bozuk or ozet_bozuk
+
+    if not ulasti:
+        # Hiçbir kanaldan ulaşmayan mesaj var: hiçbir şey kaydedilmez, bir sonraki
+        # çalışma her şeyi yeniden dener (bazı mesajlar iki kez gelebilir, ama ilan kaçmaz).
+        print("HATA: Bazı bildirimler hiçbir kanaldan gönderilemedi. İlanlar kaydedilmedi; "
+              "bir sonraki çalışmada yeniden denenecek.", file=sys.stderr)
+        return 1
     durum_yaz(durum)
+    if bozuk:
+        print("UYARI: Kanallardan biri çalışmıyor (bildirimler diğer kanaldan ulaştı). "
+              "Yukarıdaki hata satırlarına bakın.", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -639,8 +701,9 @@ if __name__ == "__main__":
     a = p.parse_args()
     if a.test_bildirimi:
         eposta_kontrol()
-        telegram_gonder("✅ Arş. Gör. ilan takip sistemi çalışıyor. Bildirimler bu sohbete gelecek.")
-        eposta_gonder("Arş. Gör. ilan takip - test", "✅ Sistem çalışıyor. Bildirimler bu adrese gelecek.")
-        print("Test bildirimi gönderildi (ayarlanan kanallara).")
-        sys.exit(0)
+        tg = telegram_gonder("✅ Arş. Gör. ilan takip sistemi çalışıyor. Bildirimler bu sohbete gelecek.")
+        ep = eposta_gonder("Arş. Gör. ilan takip - test", "✅ Sistem çalışıyor. Bildirimler bu adrese gelecek.")
+        durumu = {True: "gönderildi", False: "GÖNDERİLEMEDİ", None: "ayarlanmamış"}
+        print(f"Telegram: {durumu[tg]}, e-posta: {durumu[ep]}")
+        sys.exit(1 if False in (tg, ep) or (tg is None and ep is None) else 0)
     sys.exit(calistir(deneme=a.deneme, ozet_zorla=a.haftalik_ozet))

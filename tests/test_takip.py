@@ -140,7 +140,7 @@ class AkisTabani(unittest.TestCase):
         self.tmp = Path(self.id().split(".")[-1] + "_durum.json")
         self.addCleanup(lambda: self.tmp.unlink(missing_ok=True))
 
-    def _calistir(self, ayar=AYAR, bugun=dt.date(2026, 12, 4)):
+    def _calistir(self, ayar=AYAR, bugun=dt.date(2026, 12, 4), tg_sonuc=True, ep_sonuc=True):
         ilanlar = {
             dt.date(2026, 12, 4): [takip.Ilan("a.pdf", "A Üniversitesi", "http://x/a.pdf", "04.12.2026"),
                                    takip.Ilan("b.pdf", "B Üniversitesi", "http://x/b.pdf", "04.12.2026")],
@@ -151,11 +151,11 @@ class AkisTabani(unittest.TestCase):
              mock.patch.object(takip.yaml, "safe_load", return_value=ayar), \
              mock.patch.object(takip, "universite_ilanlari", side_effect=lambda g: ilanlar.get(g, [])), \
              mock.patch.object(takip, "ilan_metni", side_effect=lambda i: metinler[i.anahtar]), \
-             mock.patch.object(takip, "telegram_gonder") as tg, \
-             mock.patch.object(takip, "eposta_gonder") as ep, \
+             mock.patch.object(takip, "telegram_gonder", return_value=tg_sonuc) as tg, \
+             mock.patch.object(takip, "eposta_gonder", return_value=ep_sonuc) as ep, \
              mock.patch.object(takip, "kanal_var", return_value=True), \
              mock.patch.object(takip.time, "sleep"):
-            takip.calistir(bugun=bugun)
+            self.cikis = takip.calistir(bugun=bugun)
         return tg, ep
 
 
@@ -196,6 +196,80 @@ class AkisTest(AkisTabani):
     def test_okunamayan_bildirimi_kapatilabilir(self):
         tg, _ = self._calistir({**AYAR, "okunamayanlari_bildir": False})
         self.assertEqual(tg.call_count, 1)
+
+
+class GonderimHatasiTest(AkisTabani):
+    def _gorulen(self):
+        return sorted(json.loads(self.tmp.read_text())["gorulen"]) if self.tmp.exists() else []
+
+    def test_hicbir_kanal_ulasmazsa_kaydedilmez_ve_tekrar_denenir(self):
+        self._calistir(tg_sonuc=False, ep_sonuc=False)
+        self.assertEqual(self.cikis, 1)
+        self.assertEqual(self._gorulen(), [])
+        tg, _ = self._calistir()  # kanal düzelince aynı ilan yeniden gelir
+        self.assertEqual(self.cikis, 0)
+        self.assertIn("A Üniversitesi", tg.call_args_list[0][0][0])
+        self.assertEqual(self._gorulen(), ["a.pdf", "b.pdf", "c.pdf"])
+
+    def test_bir_kanal_ulasirsa_kaydedilir_ama_uyarilir(self):
+        self._calistir(tg_sonuc=False, ep_sonuc=True)
+        self.assertEqual(self.cikis, 1)
+        self.assertEqual(self._gorulen(), ["a.pdf", "b.pdf", "c.pdf"])
+
+    def test_yalnizca_telegram_ayarliysa(self):
+        self._calistir(tg_sonuc=True, ep_sonuc=None)
+        self.assertEqual(self.cikis, 0)
+        self.tmp.unlink()
+        self._calistir(tg_sonuc=False, ep_sonuc=None)
+        self.assertEqual((self.cikis, self._gorulen()), (1, []))
+
+    def test_ozet_gitmezse_sonraki_calismada_tekrar_gelir(self):
+        self._calistir()
+        self._calistir(bugun=dt.date(2026, 12, 6), tg_sonuc=False, ep_sonuc=False)
+        tg, _ = self._calistir(bugun=dt.date(2026, 12, 6))
+        self.assertIn("HAFTALIK ÖZET", tg.call_args[0][0])
+
+
+class TelegramTest(unittest.TestCase):
+    def setUp(self):
+        ortam = mock.patch.dict(takip.os.environ, {"TELEGRAM_BOT_TOKEN": "t", "TELEGRAM_CHAT_ID": "1"})
+        ortam.start()
+        self.addCleanup(ortam.stop)
+        uyku = mock.patch.object(takip.time, "sleep")
+        uyku.start()
+        self.addCleanup(uyku.stop)
+
+    @staticmethod
+    def _yanit(kod, govde=None):
+        r = mock.Mock(status_code=kod, ok=kod == 200, text=json.dumps(govde or {}))
+        r.json.return_value = govde or {}
+        return r
+
+    def test_html_reddedilirse_duz_metin_gider(self):
+        with mock.patch.object(takip.requests, "post",
+                               side_effect=[self._yanit(400), self._yanit(200)]) as post:
+            self.assertTrue(takip.telegram_gonder("<b>A &amp; B</b>"))
+        self.assertEqual(post.call_args[1]["data"]["text"], "A & B")
+        self.assertNotIn("parse_mode", post.call_args[1]["data"])
+
+    def test_cok_uzun_mesaj_duz_metin_kesilerek_gider(self):
+        with mock.patch.object(takip.requests, "post", return_value=self._yanit(200)) as post:
+            self.assertTrue(takip.telegram_gonder('<a href="u">x</a>' * 1000))
+        self.assertEqual(post.call_count, 1)
+        self.assertLessEqual(len(post.call_args[1]["data"]["text"]), 4000)
+
+    def test_cok_sik_gonderimde_bekleyip_tekrar_dener(self):
+        with mock.patch.object(takip.requests, "post", side_effect=[
+                self._yanit(429, {"parameters": {"retry_after": 3}}), self._yanit(200)]):
+            self.assertTrue(takip.telegram_gonder("merhaba"))
+
+    def test_ag_hatasi_false_doner(self):
+        with mock.patch.object(takip.requests, "post", side_effect=takip.requests.ConnectionError()):
+            self.assertFalse(takip.telegram_gonder("merhaba"))
+
+    def test_ayarlanmamissa_none(self):
+        with mock.patch.dict(takip.os.environ, {"TELEGRAM_BOT_TOKEN": ""}):
+            self.assertIsNone(takip.telegram_gonder("merhaba"))
 
 
 class HaftalikOzetTest(AkisTabani):
