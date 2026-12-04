@@ -215,6 +215,23 @@ def eposta_kontrol() -> None:
           f"yalnızca ASCII: {adres.isascii()}")
     print(f"Uygulama şifresi: uzunluk {len(sifre)} (16 olmalı), yalnızca harf: {sifre.isalpha()}, "
           f"yalnızca ASCII: {sifre.isascii()}")
+    if not (adres and sifre):
+        return
+    # Hangi aşamada sorun olduğunu bul (gizli değerler yazdırılmaz)
+    for yontem in ("PLAIN", "LOGIN"):
+        try:
+            with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as s:
+                kod, _ = s.ehlo()
+                print(f"[{yontem}] EHLO: {kod}, desteklenen: {s.esmtp_features.get('auth', '').strip()}")
+                s.user, s.password = adres, sifre
+                fonk = s.auth_plain if yontem == "PLAIN" else s.auth_login
+                s.auth(yontem, fonk, initial_response_ok=False)
+                print(f"[{yontem}] GİRİŞ BAŞARILI")
+                return
+        except smtplib.SMTPResponseException as h:
+            print(f"[{yontem}] Gmail yanıtı: {h.smtp_code} {h.smtp_error.decode(errors='replace')[:200]}")
+        except Exception as h:
+            print(f"[{yontem}] Hata: {type(h).__name__}: {h}")
 
 
 def ilan_mesaji(ilan: Ilan, sonuc: Sonuc) -> str:
