@@ -1,7 +1,7 @@
 # Araştırma Görevlisi İlan Takip Sistemi — Kurulum
 
-Sistem günde 3 kez (09:17, 14:17, 19:17) **ilan.gov.tr**'yi tarar. Üniversitelerin akademik
-kadro ilanları Resmî Gazete'nin yanı sıra burada da yayımlanır. Sistem her ilanın metnini açar
+Sistem günde 3 kez (09:17, 14:17, 19:17) **Resmî Gazete**'nin "Çeşitli İlânlar" bölümündeki
+üniversite ilanlarını tarar. Sistem her ilanın PDF metnini açar
 ve **Araştırma Görevlisi** kadrosunun satırında sizin seçtiğiniz bölümlerden biri geçiyorsa
 size **Telegram** ve **e-posta** ile bildirim gönderir. Aynı ilan için ikinci kez bildirim gelmez.
 
@@ -75,9 +75,12 @@ Büyük/küçük harf ve Türkçe karakter farkı önemsizdir (`TARLA BİTKİLER
 
 ## Bilinmesi gerekenler
 
-- **Resim/PDF ilanlar:** Bazı üniversiteler ilan metnini resim olarak yükler. Bu ilanlarda bölüm okunamaz.
-  Böyle ilanlar ⚠️ işaretiyle bildirilir. Bunu istemiyorsanız `okunamayanlari_bildir: false` yapın.
-- **Hata olursa:** ilan.gov.tr'ye ulaşılamazsa çalışma kırmızı ✗ ile biter ve GitHub size otomatik e-posta atar.
+- **Resim olarak yüklenen ilanlar:** Bazı üniversiteler ilan PDF'ini taranmış resim olarak yükler. Bu ilanların
+  metni okunamaz. Sistem bunların linklerini tek bir ⚠️ mesajında toplar. Bunu istemiyorsanız
+  `okunamayanlari_bildir: false` yapın.
+- **Kapsam:** Resmî Gazete'de yayımlanmayıp yalnızca üniversitenin kendi sitesinde veya ilan.gov.tr'de
+  yayımlanan ilanlar kaçabilir. (ilan.gov.tr otomatik erişime izin vermiyor.)
+- **Hata olursa:** Resmî Gazete'ye ulaşılamazsa çalışma kırmızı ✗ ile biter ve GitHub size otomatik e-posta atar.
 - **60 gün kuralı:** GitHub, 60 gün boyunca hiç değişiklik olmayan depolarda zamanlanmış çalışmaları
   durdurur. Sistem yeni ilan gördükçe kayıt dosyasını güncellediği için bu genelde sorun olmaz.
   Durursa **Actions** sekmesindeki **Enable workflow** düğmesine basmanız yeterlidir.

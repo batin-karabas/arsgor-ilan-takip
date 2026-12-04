@@ -1,15 +1,18 @@
-"""Araştırma görevlisi kadro ilanlarını ilan.gov.tr'den takip eder,
-seçilen bölümlere uyan yeni ilanları Telegram ve/veya e-posta ile bildirir.
+"""Resmî Gazete'deki üniversite ilanlarını tarar; seçilen bölümlerde
+Araştırma Görevlisi kadrosu olan yeni ilanları Telegram ve/veya e-posta ile bildirir.
 
 Kullanım:
-    python takip.py            # normal çalışma
-    python takip.py --deneme   # bildirim göndermez, sonuçları ekrana yazar
+    python takip.py                  # normal çalışma
+    python takip.py --deneme         # bildirim göndermez, kaydetmez; sonuçları yazdırır
+    python takip.py --test-bildirimi # tek bir test mesajı gönderir
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import html
+import io
 import json
 import os
 import re
@@ -20,23 +23,17 @@ from dataclasses import dataclass, field
 from email.mime.text import MIMEText
 from pathlib import Path
 
+import pypdf
 import requests
 import yaml
-from bs4 import BeautifulSoup
 
 KOK = Path(__file__).resolve().parent
 AYAR_DOSYASI = KOK / "ayarlar.yaml"
 DURUM_DOSYASI = KOK / "gorulen_ilanlar.json"
 
-API = "https://www.ilan.gov.tr/api/api/services/app"
-SITE = "https://www.ilan.gov.tr"
-HEADERS = {
-    "Content-Type": "application/json-patch+json",
-    "Accept": "application/json",
-    "User-Agent": "arsgor-ilan-takip/1.0 (kisisel ilan bildirim betigi)",
-}
-SAYFA_BOYU = 50
-ILK_CALISMA_SINIRI = 20  # ilk çalışmada en fazla bu kadar ilan bildirilir
+RG = "https://www.resmigazete.gov.tr/ilanlar/eskiilanlar"
+HEADERS = {"User-Agent": "arsgor-ilan-takip/1.0 (kisisel ilan bildirim betigi)"}
+ILK_CALISMA_SINIRI = 20
 
 
 # ----------------------------------------------------------------- metin
@@ -46,30 +43,14 @@ _TR = str.maketrans({"ç": "c", "ğ": "g", "ı": "i", "ö": "o", "ş": "s", "ü"
 
 
 def normalize(metin: str) -> str:
-    """Türkçe büyük/küçük harf ve aksan farklarını yok sayarak karşılaştırma için sadeleştirir."""
+    """Türkçe büyük/küçük harf ve aksan farklarını yok sayar."""
     metin = metin.replace("İ", "i").replace("I", "ı").lower().translate(_TR)
     return re.sub(r"\s+", " ", metin).strip()
 
 
-def satirlara_ayir(icerik_html: str) -> list[str]:
-    """İlan HTML'ini anlamlı satırlara böler: tablo satırları + paragraflar."""
-    if not icerik_html:
-        return []
-    soup = BeautifulSoup(icerik_html, "html.parser")
-    satirlar = []
-    for tr in soup.find_all("tr"):
-        hucreler = [c.get_text(" ", strip=True) for c in tr.find_all(["td", "th"])]
-        metin = " | ".join(h for h in hucreler if h)
-        if metin:
-            satirlar.append(metin)
-        tr.decompose()
-    for br in soup.find_all("br"):
-        br.replace_with("\n")
-    for parca in soup.get_text("\n").split("\n"):
-        parca = parca.strip()
-        if parca:
-            satirlar.append(parca)
-    return satirlar
+def html_metin(icerik: str) -> str:
+    icerik = re.sub(r"(?is)<(style|script|xml)[^>]*>.*?</\1>", " ", icerik)
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", icerik))).strip()
 
 
 # ----------------------------------------------------------------- eşleştirme
@@ -81,64 +62,105 @@ class Sonuc:
     satirlar: list[str] = field(default_factory=list)
 
 
-def eslestir(icerik_html: str, ayar: dict) -> Sonuc:
+KADRO_KODU = re.compile(r"^\s*\d{2,4}\s*[-/.]\s*\d{1,4}\b")
+
+
+def kadro_bloklari(metin: str) -> list[str]:
+    """Metni kadro kayıtlarına böler.
+
+    Resmî Gazete ilanlarında her kadro genelde '26-086 Fakülte Bölüm ... Arş. Gör.'
+    gibi bir ilan koduyla başlar ve sonraki satırlara taşar. Kod yoksa, unvanın
+    geçtiği satırın çevresindeki satırlar blok kabul edilir.
+    """
+    satirlar = [s.strip() for s in metin.splitlines() if s.strip()]
+    baslangiclar = [i for i, s in enumerate(satirlar) if KADRO_KODU.match(s)]
+    if len(baslangiclar) >= 3:
+        bloklar = []
+        for k, bas in enumerate(baslangiclar):
+            son = baslangiclar[k + 1] if k + 1 < len(baslangiclar) else min(len(satirlar), bas + 8)
+            bloklar.append(" ".join(satirlar[bas:son]))
+        return bloklar
+    return [" ".join(satirlar[max(0, i - 3):i + 5]) for i in range(len(satirlar))]
+
+
+def eslestir(metin: str, ayar: dict) -> Sonuc:
     unvanlar = [normalize(u) for u in ayar["unvan_ifadeleri"]]
     bolumler = [normalize(b) for b in ayar["bolumler"]]
-    satirlar = satirlara_ayir(icerik_html)
-    duz_metin = normalize(" ".join(satirlar))
-
-    if len(duz_metin) < 150:  # içerik resim/PDF olabilir
-        return Sonuc(eslesti=bool(ayar.get("okunamayanlari_bildir", True)), okunamadi=True)
+    if len(normalize(metin)) < 300:  # taranmış (resim) PDF
+        return Sonuc(eslesti=False, okunamadi=True)
 
     bulunan = []
-    for satir in satirlar:
-        n = normalize(satir)
+    for blok in kadro_bloklari(metin):
+        n = normalize(blok)
         if any(u in n for u in unvanlar) and any(b in n for b in bolumler):
-            bulunan.append(satir)
-    if bulunan:
-        return Sonuc(True, satirlar=bulunan)
-
-    # Tablosuz ilanlarda: Arş. Gör. ilanı olup metinde bölüm geçiyor mu?
-    # (Tablo varsa satır bazlı kontrol yeterlidir; aksi halde başka unvanın
-    #  satırındaki bölüm adı yanlış eşleşmeye yol açar.)
-    tablolu = "<tr" in icerik_html.lower()
-    if not tablolu and any(u in duz_metin for u in unvanlar):
-        gecen = [b for b in ayar["bolumler"] if normalize(b) in duz_metin]
-        if gecen:
-            return Sonuc(True, satirlar=[f"Metinde geçen bölüm(ler): {', '.join(gecen)}"])
-    return Sonuc(False)
+            ozet = re.sub(r"\s+", " ", blok)[:300]
+            if ozet not in bulunan:
+                bulunan.append(ozet)
+    return Sonuc(bool(bulunan), satirlar=bulunan)
 
 
-# ----------------------------------------------------------------- ilan.gov.tr
+# ----------------------------------------------------------------- Resmî Gazete
 
-def ilanlari_ara(ifade: str, sayfa_sayisi: int) -> list[dict]:
+@dataclass
+class Ilan:
+    anahtar: str      # ör. 20261203-4-19.pdf
+    kurum: str
+    url: str
+    tarih: str
+
+
+def _get(url: str) -> requests.Response | None:
+    r = requests.get(url, headers=HEADERS, timeout=60)
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    return r
+
+
+def cesitli_ilanlar_sayfasi(gun: dt.date) -> tuple[str, str] | None:
+    """O günün 'Çeşitli İlânlar' sayfasının (adres, html) ikilisini döndürür."""
+    d = gun.strftime("%Y%m%d")
+    klasor = f"{RG}/{gun:%Y}/{gun:%m}"
+    for no in range(1, 10):
+        url = f"{klasor}/{d}-{no}.htm"
+        r = _get(url)
+        if r is None or not r.content:
+            continue
+        icerik = r.content.decode("windows-1254", "replace")
+        if "cesitli ilan" in normalize(html_metin(icerik))[:400]:
+            return url, icerik
+        time.sleep(0.3)
+    return None
+
+
+def universite_ilanlari(gun: dt.date) -> list[Ilan]:
+    sayfa = cesitli_ilanlar_sayfasi(gun)
+    if not sayfa:
+        return []
+    sayfa_url, icerik = sayfa
+    klasor = sayfa_url.rsplit("/", 1)[0]
     ilanlar = []
-    for sayfa in range(sayfa_sayisi):
-        govde = {"keys": {"q": [ifade]}, "skipCount": sayfa * SAYFA_BOYU,
-                 "maxResultCount": SAYFA_BOYU}
-        r = requests.post(f"{API}/Ad/AdsByFilter", json=govde, headers=HEADERS, timeout=30)
-        r.raise_for_status()
-        sonuc = r.json().get("result") or {}
-        parca = sonuc.get("ads") or []
-        ilanlar.extend(parca)
-        if len(parca) < SAYFA_BOYU:
-            break
-        time.sleep(1)
+    for href, ic in re.findall(r'(?is)<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', icerik):
+        kurum = html_metin(ic)
+        n = normalize(kurum)
+        if not ("universite" in n or "teknoloji enstitusu" in n):
+            continue
+        dosya = href.rsplit("/", 1)[-1]
+        url = href if href.startswith("http") else f"{klasor}/{dosya}"
+        ilanlar.append(Ilan(dosya, kurum.rstrip(":"), url, gun.strftime("%d.%m.%Y")))
     return ilanlar
 
 
-def ilan_detayi(ilan_id) -> dict:
-    r = requests.get(f"{API}/AdDetail/GetAdDetail", params={"id": ilan_id},
-                     headers=HEADERS, timeout=30)
-    r.raise_for_status()
-    return r.json().get("result") or {}
-
-
-def ilan_linki(ilan: dict) -> str:
-    url = ilan.get("urlStr") or ""
-    if url.startswith("http"):
-        return url
-    return SITE + (url if url.startswith("/") else "/" + url) if url else SITE
+def ilan_metni(ilan: Ilan) -> str:
+    r = _get(ilan.url)
+    if r is None:
+        return ""
+    if ilan.url.lower().endswith(".pdf"):
+        okuyucu = pypdf.PdfReader(io.BytesIO(r.content))
+        return "\n".join((s.extract_text() or "") for s in okuyucu.pages)
+    metin = r.content.decode("windows-1254", "replace")
+    metin = re.sub(r"(?i)<br\s*/?>|</p>|</tr>", "\n", metin)
+    return "\n".join(html_metin(s) for s in metin.splitlines())
 
 
 # ----------------------------------------------------------------- bildirim
@@ -163,27 +185,29 @@ def eposta_gonder(konu: str, govde_html: str) -> None:
     alici = os.environ.get("EMAIL_ALICI") or adres
     msg = MIMEText(govde_html, "html", "utf-8")
     msg["Subject"], msg["From"], msg["To"] = konu, adres, alici
-    sunucu = os.environ.get("SMTP_SUNUCU", "smtp.gmail.com")
-    with smtplib.SMTP_SSL(sunucu, 465, timeout=30) as s:
-        s.login(adres, sifre)
+    with smtplib.SMTP_SSL(os.environ.get("SMTP_SUNUCU", "smtp.gmail.com"), 465, timeout=30) as s:
+        s.login(adres, sifre.replace(" ", ""))
         s.sendmail(adres, [a.strip() for a in alici.split(",")], msg.as_string())
 
 
-def ilan_mesaji(ilan: dict, detay: dict, sonuc: Sonuc) -> str:
+def ilan_mesaji(ilan: Ilan, sonuc: Sonuc) -> str:
     e = html.escape
-    kurum = detay.get("advertiserName") or ilan.get("advertiserName") or ""
-    baslik = detay.get("title") or ilan.get("title") or ""
-    sehir = ilan.get("addressCityName") or ""
-    tarih = (ilan.get("publishStartDate") or "")[:10]
-    parcalar = [f"🎓 <b>{e(baslik)}</b>", f"🏛 {e(kurum)}" + (f" — {e(sehir)}" if sehir else "")]
-    if tarih:
-        parcalar.append(f"📅 Yayın: {e(tarih)}")
-    if sonuc.okunamadi:
-        parcalar.append("⚠️ Bölüm bilgisi okunamadı (ilan resim/PDF olabilir), lütfen kontrol edin.")
-    for satir in sonuc.satirlar[:5]:
-        parcalar.append(f"• {e(satir[:300])}")
-    parcalar.append(f'🔗 <a href="{e(ilan_linki(ilan))}">İlanı aç</a>')
+    parcalar = [f"🎓 <b>{e(ilan.kurum)}</b> — Arş. Gör. ilanı",
+                f"📅 Resmî Gazete: {e(ilan.tarih)}"]
+    for satir in sonuc.satirlar[:6]:
+        parcalar.append(f"• {e(satir)}")
+    if len(sonuc.satirlar) > 6:
+        parcalar.append(f"… ve {len(sonuc.satirlar) - 6} kadro daha")
+    parcalar.append(f'🔗 <a href="{e(ilan.url)}">İlanı aç</a>')
     return "\n".join(parcalar)
+
+
+def okunamayan_mesaji(ilanlar: list[Ilan]) -> str:
+    e = html.escape
+    satirlar = ["⚠️ <b>Metni okunamayan üniversite ilanları</b> (resim olarak yüklenmiş; "
+                "Arş. Gör. kadrosu olup olmadığını kendiniz kontrol edin):"]
+    satirlar += [f'• <a href="{e(i.url)}">{e(i.kurum)}</a> ({e(i.tarih)})' for i in ilanlar]
+    return "\n".join(satirlar)
 
 
 # ----------------------------------------------------------------- ana akış
@@ -199,38 +223,42 @@ def durum_yaz(durum: dict) -> None:
     DURUM_DOSYASI.write_text(json.dumps(durum, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def calistir(deneme: bool = False) -> int:
+def calistir(deneme: bool = False, bugun: dt.date | None = None) -> int:
     ayar = yaml.safe_load(AYAR_DOSYASI.read_text(encoding="utf-8"))
     durum = durum_oku()
     ilk_calisma = not durum["gorulen"]
-    gorulen = set(map(str, durum["gorulen"]))
+    gorulen = set(durum["gorulen"])
+    bugun = bugun or dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).date()
 
-    adaylar: dict[str, dict] = {}
-    for ifade in ayar["arama_ifadeleri"]:
-        for ilan in ilanlari_ara(ifade, int(ayar.get("sayfa_sayisi", 3))):
-            if ilan.get("id") is not None:
-                adaylar.setdefault(str(ilan["id"]), ilan)
-    yeniler = [i for k, i in adaylar.items() if k not in gorulen]
-    print(f"{len(adaylar)} ilan bulundu, {len(yeniler)} tanesi yeni.")
+    yeniler: list[Ilan] = []
+    for geri in range(int(ayar.get("gun_sayisi", 7))):
+        for ilan in universite_ilanlari(bugun - dt.timedelta(days=geri)):
+            if ilan.anahtar not in gorulen:
+                yeniler.append(ilan)
+                gorulen.add(ilan.anahtar)
+    print(f"{len(yeniler)} yeni üniversite ilanı bulundu.")
 
-    mesajlar = []
+    mesajlar, okunamayan = [], []
     for ilan in yeniler:
         try:
-            detay = ilan_detayi(ilan["id"])
-        except requests.RequestException as hata:
-            print(f"Detay alınamadı ({ilan['id']}): {hata}", file=sys.stderr)
-            continue  # görüldü sayma; sonraki çalışmada tekrar denenir
-        sonuc = eslestir(detay.get("content") or "", ayar)
+            metin = ilan_metni(ilan)
+        except Exception as hata:  # tek bir bozuk PDF tüm çalışmayı durdurmasın
+            print(f"Okunamadı ({ilan.anahtar}): {hata}", file=sys.stderr)
+            metin = ""
+        sonuc = eslestir(metin, ayar)
         if sonuc.eslesti:
-            mesajlar.append(ilan_mesaji(ilan, detay, sonuc))
-        durum["gorulen"].append(str(ilan["id"]))
+            mesajlar.append(ilan_mesaji(ilan, sonuc))
+        elif sonuc.okunamadi:
+            okunamayan.append(ilan)
+        durum["gorulen"].append(ilan.anahtar)
         time.sleep(0.5)
 
-    print(f"{len(mesajlar)} ilan bölüm filtrenize uydu.")
+    print(f"{len(mesajlar)} ilan bölüm filtrenize uydu, {len(okunamayan)} ilan okunamadı.")
     if ilk_calisma and len(mesajlar) > ILK_CALISMA_SINIRI:
         fazla = len(mesajlar) - ILK_CALISMA_SINIRI
-        mesajlar = mesajlar[:ILK_CALISMA_SINIRI]
-        mesajlar.append(f"… ve {fazla} ilan daha (ilk tarama). Sonraki bildirimler yalnızca yeni ilanlar olacak.")
+        mesajlar = mesajlar[:ILK_CALISMA_SINIRI] + [f"… ve {fazla} ilan daha (ilk tarama)."]
+    if okunamayan and ayar.get("okunamayanlari_bildir", True):
+        mesajlar.append(okunamayan_mesaji(okunamayan))
 
     if deneme:
         for m in mesajlar:
@@ -242,20 +270,19 @@ def calistir(deneme: bool = False) -> int:
         time.sleep(1)
     if mesajlar:
         govde = "<br><br>".join(m.replace("\n", "<br>") for m in mesajlar)
-        eposta_gonder(f"{len(mesajlar)} yeni Arş. Gör. ilanı", govde)
+        eposta_gonder("Yeni Arş. Gör. ilanları", govde)
     durum_yaz(durum)
     return 0
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("--deneme", action="store_true", help="Bildirim göndermeden sonuçları yazdır")
-    p.add_argument("--test-bildirimi", action="store_true",
-                   help="Telegram/e-posta ayarlarını denemek için tek bir test mesajı gönder")
+    p.add_argument("--deneme", action="store_true")
+    p.add_argument("--test-bildirimi", action="store_true")
     a = p.parse_args()
     if a.test_bildirimi:
         telegram_gonder("✅ Arş. Gör. ilan takip sistemi çalışıyor. Bildirimler bu sohbete gelecek.")
         eposta_gonder("Arş. Gör. ilan takip - test", "✅ Sistem çalışıyor. Bildirimler bu adrese gelecek.")
-        print("Test bildirimi gönderildi.")
+        print("Test bildirimi gönderildi (ayarlanan kanallara).")
         sys.exit(0)
     sys.exit(calistir(deneme=a.deneme))

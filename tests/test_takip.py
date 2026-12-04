@@ -1,3 +1,4 @@
+import datetime as dt
 import json
 import sys
 import unittest
@@ -11,90 +12,111 @@ AYAR = {
     "unvan_ifadeleri": ["araştırma görevlisi", "arş. gör", "arş.gör"],
     "bolumler": ["tarla bitkileri", "bitki koruma", "zootekni"],
     "okunamayanlari_bildir": True,
+    "gun_sayisi": 2,
 }
 
-DOLGU = "<p>" + "Adayların başvuru belgelerini süresi içinde teslim etmeleri gerekmektedir. " * 4 + "</p>"
+GIRIS = ("Üniversitemizin aşağıda isimleri yazılı birimlerine Öğretim Görevlisi ve "
+         "Araştırma Görevlisi alınacaktır. Başvurular 15 gün içinde yapılır.\n") * 3
 
-ZIRAAT_TABLO = DOLGU + """
-<table>
-<tr><th>Fakülte</th><th>Bölüm</th><th>Anabilim Dalı</th><th>Unvan</th><th>Adet</th></tr>
-<tr><td>Ziraat Fakültesi</td><td>TARLA BİTKİLERİ</td><td>Çayır Mera</td><td>ARŞ. GÖR.</td><td>1</td></tr>
-<tr><td>Mühendislik Fakültesi</td><td>Makine</td><td>Mekanik</td><td>Araştırma Görevlisi</td><td>2</td></tr>
-<tr><td>Ziraat Fakültesi</td><td>Zootekni</td><td>Hayvan Besleme</td><td>Profesör</td><td>1</td></tr>
-</table>"""
+# Resmî Gazete PDF'inden çıkan metne benzer: kayıtlar ilan koduyla başlar, satırlara taşar.
+ZIRAAT_ILANI = GIRIS + """
+26-010 Ziraat Fakültesi Bitki Koruma Entomoloji Öğr. Gör. 5 1
+Bitki Koruma alanında doktora yapmış olmak.
+26-011 Ziraat Fakültesi Tarla Bitkileri Çayır Mera ve Yem
+Bitkileri Arş. Gör. 4 1
+Ziraat Mühendisliği lisans mezunu olmak.
+26-012 Fen Fakültesi Fizik Genel Fizik Arş. Gör. 4 1
+Fizik alanında tezli yüksek lisans yapıyor olmak.
+"""
 
-BASKA_ALAN = DOLGU + """
-<table>
-<tr><td>Tıp Fakültesi</td><td>Dahiliye</td><td>Araştırma Görevlisi</td><td>3</td></tr>
-<tr><td>Ziraat Fakültesi</td><td>Zootekni</td><td>Profesör</td><td>1</td></tr>
-</table>"""
+BASKA_ALAN = GIRIS + """
+26-020 Ziraat Fakültesi Zootekni Hayvan Besleme Öğr. Gör. 5 1
+Zootekni alanında doktora yapmış olmak.
+26-021 Tıp Fakültesi Dahiliye Arş. Gör. 4 2
+Tıp fakültesi mezunu olmak.
+26-022 Fen Fakültesi Kimya Arş. Gör. 4 1
+"""
+
+CESITLI = """<html><body><p>ÇEŞİTLİ İLÂNLAR</p>
+<a href="20261203-4-1.pdf">Bartın Üniversitesi Rektörlüğünden:</a>
+<a href="20261203-4-2.pdf">Karayolları Genel Müdürlüğünden:</a>
+<a href="20261203-4-3.pdf">Mersin Üniversitesi Rektörlüğünden:</a>
+</body></html>"""
 
 
 class NormalizeTest(unittest.TestCase):
     def test_turkce_harfler(self):
         self.assertEqual(takip.normalize("TARLA BİTKİLERİ"), "tarla bitkileri")
-        self.assertEqual(takip.normalize("ARAŞTIRMA  GÖREVLİSİ"), "arastirma gorevlisi")
         self.assertEqual(takip.normalize("Arş. Gör."), "ars. gor.")
 
 
 class EslestirTest(unittest.TestCase):
-    def test_ziraat_ars_gor_satiri_bulunur(self):
-        s = takip.eslestir(ZIRAAT_TABLO, AYAR)
+    def test_ziraat_ars_gor_kaydi_bulunur(self):
+        s = takip.eslestir(ZIRAAT_ILANI, AYAR)
         self.assertTrue(s.eslesti)
         self.assertEqual(len(s.satirlar), 1)
-        self.assertIn("TARLA BİTKİLERİ", s.satirlar[0])
+        self.assertIn("26-011", s.satirlar[0])
 
-    def test_bolum_sadece_profesor_kadrosundaysa_eslesmez(self):
+    def test_bolum_baska_unvandaysa_eslesmez(self):
         self.assertFalse(takip.eslestir(BASKA_ALAN, AYAR).eslesti)
 
-    def test_okunamayan_icerik(self):
-        s = takip.eslestir('<p><img src="ilan.jpg"></p>', AYAR)
-        self.assertTrue(s.eslesti)
+    def test_resim_pdf_okunamadi(self):
+        s = takip.eslestir("\n\n Sayfa 1 \n", AYAR)
+        self.assertFalse(s.eslesti)
         self.assertTrue(s.okunamadi)
-        s2 = takip.eslestir("", {**AYAR, "okunamayanlari_bildir": False})
-        self.assertFalse(s2.eslesti)
 
-    def test_tablosuz_metin(self):
-        metin = DOLGU + "<p>Fakültemiz Bitki Koruma Bölümüne Araştırma Görevlisi alınacaktır.</p>"
-        s = takip.eslestir(metin, AYAR)
-        self.assertTrue(s.eslesti)
+    def test_kodsuz_metin(self):
+        metin = GIRIS + "Ziraat Fakültesi\nBitki Koruma Bölümü\nArş. Gör. 1 kadro\n" + "Açıklama satırı\n" * 5
+        self.assertTrue(takip.eslestir(metin, AYAR).eslesti)
+
+
+class SayfaTest(unittest.TestCase):
+    def test_universite_ilanlari_ayiklanir(self):
+        with mock.patch.object(takip, "cesitli_ilanlar_sayfasi",
+                               return_value=(takip.RG + "/2026/12/20261203-4.htm", CESITLI)):
+            ilanlar = takip.universite_ilanlari(dt.date(2026, 12, 3))
+        self.assertEqual([i.anahtar for i in ilanlar], ["20261203-4-1.pdf", "20261203-4-3.pdf"])
+        self.assertEqual(ilanlar[0].url, takip.RG + "/2026/12/20261203-4-1.pdf")
+        self.assertEqual(ilanlar[0].kurum, "Bartın Üniversitesi Rektörlüğünden")
 
 
 class AkisTest(unittest.TestCase):
-    """ilan.gov.tr ve bildirim servisleri taklit edilerek uçtan uca akış."""
-
     def setUp(self):
         self.tmp = Path(self.id().split(".")[-1] + "_durum.json")
         self.addCleanup(lambda: self.tmp.unlink(missing_ok=True))
 
-    def _calistir(self):
-        ilanlar = [
-            {"id": 1, "title": "A Üniversitesi Arş. Gör. ilanı", "advertiserName": "A Üniversitesi",
-             "urlStr": "/ilan/1/a", "publishStartDate": "2026-12-01T00:00:00"},
-            {"id": 2, "title": "B Üniversitesi Arş. Gör. ilanı", "advertiserName": "B Üniversitesi",
-             "urlStr": "/ilan/2/b", "publishStartDate": "2026-12-02T00:00:00"},
-        ]
-        detaylar = {1: {"content": ZIRAAT_TABLO}, 2: {"content": BASKA_ALAN}}
+    def _calistir(self, ayar=AYAR):
+        ilanlar = {
+            dt.date(2026, 12, 4): [takip.Ilan("a.pdf", "A Üniversitesi", "http://x/a.pdf", "04.12.2026"),
+                                   takip.Ilan("b.pdf", "B Üniversitesi", "http://x/b.pdf", "04.12.2026")],
+            dt.date(2026, 12, 3): [takip.Ilan("c.pdf", "C Üniversitesi", "http://x/c.pdf", "03.12.2026")],
+        }
+        metinler = {"a.pdf": ZIRAAT_ILANI, "b.pdf": BASKA_ALAN, "c.pdf": ""}
         with mock.patch.object(takip, "DURUM_DOSYASI", self.tmp), \
-             mock.patch.object(takip, "ilanlari_ara", return_value=ilanlar), \
-             mock.patch.object(takip, "ilan_detayi", side_effect=lambda i: detaylar[i]), \
+             mock.patch.object(takip.yaml, "safe_load", return_value=ayar), \
+             mock.patch.object(takip, "universite_ilanlari", side_effect=lambda g: ilanlar.get(g, [])), \
+             mock.patch.object(takip, "ilan_metni", side_effect=lambda i: metinler[i.anahtar]), \
              mock.patch.object(takip, "telegram_gonder") as tg, \
              mock.patch.object(takip, "eposta_gonder") as ep, \
              mock.patch.object(takip.time, "sleep"):
-            takip.calistir()
+            takip.calistir(bugun=dt.date(2026, 12, 4))
         return tg, ep
 
-    def test_yalnizca_uyan_ilan_bir_kez_bildirilir(self):
+    def test_uyan_ilan_ve_okunamayan_ozet_bir_kez_bildirilir(self):
         tg, ep = self._calistir()
-        self.assertEqual(tg.call_count, 1)
-        self.assertIn("A Üniversitesi", tg.call_args[0][0])
-        self.assertIn("https://www.ilan.gov.tr/ilan/1/a", tg.call_args[0][0])
+        self.assertEqual(tg.call_count, 2)
+        self.assertIn("A Üniversitesi", tg.call_args_list[0][0][0])
+        self.assertIn("http://x/a.pdf", tg.call_args_list[0][0][0])
+        self.assertIn("C Üniversitesi", tg.call_args_list[1][0][0])  # okunamayan özeti
         self.assertEqual(ep.call_count, 1)
-        self.assertEqual(sorted(json.loads(self.tmp.read_text())["gorulen"]), ["1", "2"])
+        self.assertEqual(sorted(json.loads(self.tmp.read_text())["gorulen"]), ["a.pdf", "b.pdf", "c.pdf"])
 
-        tg2, ep2 = self._calistir()  # ikinci çalışma: tekrar bildirim yok
-        self.assertEqual(tg2.call_count, 0)
-        self.assertEqual(ep2.call_count, 0)
+        tg2, ep2 = self._calistir()
+        self.assertEqual((tg2.call_count, ep2.call_count), (0, 0))
+
+    def test_okunamayan_bildirimi_kapatilabilir(self):
+        tg, _ = self._calistir({**AYAR, "okunamayanlari_bildir": False})
+        self.assertEqual(tg.call_count, 1)
 
 
 if __name__ == "__main__":

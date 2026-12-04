@@ -5,10 +5,6 @@
 #  devre dışı bırakır.
 # ---------------------------------------------------------------
 
-# ilan.gov.tr'de aranacak ifadeler
-arama_ifadeleri:
-  - "araştırma görevlisi"
-
 # Kadro unvanı bu ifadelerden birini içermeli
 # (büyük/küçük harf ve Türkçe karakter farkı önemsizdir)
 unvan_ifadeleri:
@@ -40,9 +36,9 @@ bolumler:
   - "ziraat fakültesi"
   - "tarım bilimleri"
 
-# İlan metni okunamazsa (ör. ilan sadece resim/PDF ise) yine de bildirilsin mi?
-# true: "bölüm bilgisi okunamadı, kontrol edin" notuyla bildirir.
+# Bazı üniversiteler ilanı resim olarak yükler; metni okunamaz.
+# true: bu ilanların linkleri tek bir "kontrol edin" mesajında toplu gönderilir.
 okunamayanlari_bildir: true
 
-# Her çalışmada kaç sayfa (sayfa başı 50 ilan) taransın
-sayfa_sayisi: 3
+# Resmî Gazete'nin son kaç günü taransın (kaçırılan gün olmasın diye 7 önerilir)
+gun_sayisi: 7
