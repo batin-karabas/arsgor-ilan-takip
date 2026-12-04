@@ -13,10 +13,15 @@ unvan_ifadeleri:
   - "arş.gör"
   - "ars. gor"
 
-# TAKİP EDİLEN BÖLÜMLER / ANABİLİM DALLARI
-# İlandaki Arş. Gör. kadrosunun satırında bunlardan biri geçerse bildirim gelir.
+# TAKİP EDİLEN BÖLÜMLER / ŞARTLAR
+# İlandaki Arş. Gör. kadrosunun satırında (bölüm adı VEYA "... mezunu olmak"
+# gibi şartlar dahil) bunlardan biri geçerse bildirim gelir.
 # İstemediklerinizin başına "#" koyun, yenilerini ekleyin.
 bolumler:
+  # Ziraat mühendislerinin başvurabileceği kadrolar
+  - "ziraat mühendis"        # "Ziraat Mühendisi / Mühendisliği mezunu olmak" vb.
+  - "ziraat fakültesi"
+  - "tarım bilimleri"
   - "tarla bitkileri"
   - "bahçe bitkileri"
   - "bitki koruma"
@@ -26,15 +31,14 @@ bolumler:
   - "tarım ekonomisi"
   - "tarımsal yapılar"
   - "tarım makineleri"
-  - "biyosistem mühendisliği"
-  - "peyzaj mimarlığı"
-  - "su ürünleri"
-  - "gıda mühendisliği"
-  - "süt teknolojisi"
+  - "biyosistem mühendis"
   - "tarımsal biyoteknoloji"
   - "tarımsal sulama"
-  - "ziraat fakültesi"
-  - "tarım bilimleri"
+  # Ziraat mühendisliği dışındaki komşu alanlar (istenirse "#" kaldırılır)
+  # - "peyzaj mimarlığı"
+  # - "su ürünleri"
+  # - "gıda mühendisliği"
+  # - "süt teknolojisi"
 
 # Bazı üniversiteler ilanı resim olarak yükler; metni okunamaz.
 # true: bu ilanların linkleri tek bir "kontrol edin" mesajında toplu gönderilir.
