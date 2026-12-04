@@ -47,5 +47,11 @@ okunamayanlari_bildir: true
 # Son başvurudan kaç gün önce hatırlatma e-postası gelsin (0 = hatırlatma yok)
 hatirlatma_gun: 3
 
+# Haftalık özet hangi gün gelsin (o günün ilk çalışmasında, 09:17 civarı).
+# Özette: haftanın sayıları, bu hafta bulunan ilanlar, başvurusu hâlâ açık
+# olanlar (son tarihe göre sıralı). Kapatmak için: haftalik_ozet_gunu: kapali
+# Seçenekler: pazartesi, salı, çarşamba, perşembe, cuma, cumartesi, pazar
+haftalik_ozet_gunu: pazar
+
 # Resmî Gazete'nin son kaç günü taransın (kaçırılan gün olmasın diye 7 önerilir)
 gun_sayisi: 7

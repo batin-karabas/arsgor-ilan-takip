@@ -5,6 +5,7 @@ Kullanım:
     python takip.py                  # normal çalışma
     python takip.py --deneme         # bildirim göndermez, kaydetmez; sonuçları yazdırır
     python takip.py --test-bildirimi # tek bir test mesajı gönderir
+    python takip.py --haftalik-ozet  # normal çalışır ve haftalık özeti hemen gönderir
 """
 
 from __future__ import annotations
@@ -395,6 +396,112 @@ def okunamayan_mesaji(ilanlar: list[Ilan]) -> str:
     return "\n".join(satirlar)
 
 
+# ----------------------------------------------------------------- haftalık özet
+
+_GUNLER = ["pazartesi", "sali", "carsamba", "persembe", "cuma", "cumartesi", "pazar"]
+OZET_AZAMI_KARAKTER = 3900  # Telegram mesajı 4000 karakteri geçemez
+
+
+def ozet_gunu(ayar: dict) -> int | None:
+    """Ayardaki gün adını haftanın gününe (0=pazartesi) çevirir; kapalıysa None."""
+    deger = ayar.get("haftalik_ozet_gunu", "pazar")
+    if deger in (None, False, 0):
+        return None
+    n = normalize(str(deger))
+    return _GUNLER.index(n) if n in _GUNLER else None
+
+
+def ozet_zamani_mi(ayar: dict, durum: dict, bugun: dt.date) -> bool:
+    gun = ozet_gunu(ayar)
+    if gun is None:
+        return False
+    son = durum.get("son_ozet")
+    if son == bugun.isoformat():
+        return False  # aynı gün ikinci kez gönderilmez (günde 3 çalışma var)
+    if bugun.weekday() == gun:
+        return True
+    # O gün çalışma atlandıysa (GitHub gecikmesi vb.) bir sonraki çalışmada gönder
+    return bool(son) and (bugun - dt.date.fromisoformat(son)).days >= 7
+
+
+def _liste(satirlar: list[str], sinir: int) -> list[str]:
+    if len(satirlar) <= sinir:
+        return satirlar
+    return satirlar[:sinir] + [f"… ve {len(satirlar) - sinir} ilan daha"]
+
+
+def haftalik_ozet_mesaji(durum: dict, bugun: dt.date) -> str:
+    # Mesaj Telegram sınırına sığana kadar listeleri kısalt (HTML etiketi ortadan kesilmesin)
+    for sinir in (15, 10, 7, 5, 3, 1):
+        mesaj = _ozet_olustur(durum, bugun, sinir)
+        if len(mesaj) <= OZET_AZAMI_KARAKTER:
+            break
+    return mesaj
+
+
+def _ozet_olustur(durum: dict, bugun: dt.date, sinir: int) -> str:
+    e = html.escape
+    hafta = durum.get("hafta", {})
+    bas = hafta.get("baslangic") or durum.get("son_ozet") or (bugun - dt.timedelta(days=7)).isoformat()
+    bas_t = dt.date.fromisoformat(bas)
+    bulunanlar = durum.get("bulunanlar", [])
+
+    def tarih_yazisi(b: dict) -> str:
+        if not b.get("son"):
+            return "son başvuru tarihi okunamadı"
+        son = dt.date.fromisoformat(b["son"])
+        return f"son başvuru {son:%d.%m.%Y} ({kalan_gun_yazisi(son, bugun)})"
+
+    def baglanti(b: dict) -> str:
+        return f'<a href="{e(b["url"])}">{e(b["kurum"])}</a>'
+
+    p = [f"📊 <b>HAFTALIK ÖZET</b> ({bas_t:%d.%m}–{bugun:%d.%m.%Y})",
+         f"Taranan yeni üniversite ilanı: {hafta.get('taranan', 0)} · "
+         f"bölümlerinize uyan: {hafta.get('eslesen', 0)} · okunamayan: {hafta.get('okunamayan', 0)}"]
+
+    yeni = [b for b in bulunanlar if not b.get("ozette")]
+    if yeni:
+        p += ["", "🎓 <b>Bu hafta bulunan ilanlar</b>"]
+        etiket = {"iptal": "❌ İPTAL — ", "duzeltme": "✏️ DÜZELTME — "}
+        p += _liste([f"• {etiket.get(b.get('tur'), '')}{baglanti(b)} (RG {e(b['tarih'])})"
+                     + ("" if b.get("tur") in etiket else f" — {tarih_yazisi(b)}") for b in yeni], sinir)
+    else:
+        p += ["", "Bu hafta bölümlerinize uyan yeni ilan çıkmadı. Sistem düzenli çalışıyor ✅"]
+
+    # Başvurusu hâlâ açık olanlar (önceki haftalarda bulunanlar dahil)
+    acik = {b["anahtar"]: b for b in durum.get("hatirlatmalar", [])}  # eski kayıtlarla uyum
+    acik.update({b["anahtar"]: b for b in bulunanlar if b.get("tur", "ilan") == "ilan" and b.get("son")})
+    acik_liste = sorted((b for b in acik.values() if dt.date.fromisoformat(b["son"]) >= bugun),
+                        key=lambda b: b["son"])
+    if acik_liste:
+        p += ["", "⏰ <b>Başvurusu açık olanlar</b> (son tarihe göre)"]
+        p += _liste([f"• {dt.date.fromisoformat(b['son']):%d.%m} — {baglanti(b)} "
+                     f"({kalan_gun_yazisi(dt.date.fromisoformat(b['son']), bugun)})" for b in acik_liste], sinir)
+
+    otuz_gun = (bugun - dt.timedelta(days=30)).isoformat()
+    tarihsiz = [b for b in bulunanlar if b.get("tur", "ilan") == "ilan" and not b.get("son")
+                and b.get("bulundu", "") >= otuz_gun]
+    if tarihsiz:
+        p += ["", "❓ <b>Son başvuru tarihi okunamayanlar</b> (son 30 gün; ilandan kontrol edin)"]
+        p += _liste([f"• {baglanti(b)} (RG {e(b['tarih'])})" for b in tarihsiz], sinir)
+    return "\n".join(p)
+
+
+def ozet_sonrasi_temizle(durum: dict, bugun: dt.date) -> None:
+    for b in durum.get("bulunanlar", []):
+        b["ozette"] = True
+    durum["son_ozet"] = bugun.isoformat()
+    durum["hafta"] = {"baslangic": (bugun + dt.timedelta(days=1)).isoformat(),
+                      "taranan": 0, "eslesen": 0, "okunamayan": 0}
+
+
+def bulunanlari_buda(durum: dict, bugun: dt.date) -> None:
+    """60 günden eski ve başvurusu kapanmış (ya da tarihi bilinmeyen) kayıtları siler."""
+    sinir = (bugun - dt.timedelta(days=60)).isoformat()
+    durum["bulunanlar"] = [b for b in durum.get("bulunanlar", [])
+                           if b.get("bulundu", "") >= sinir or (b.get("son") and b["son"] >= bugun.isoformat())]
+
+
 # ----------------------------------------------------------------- ana akış
 
 def durum_oku() -> dict:
@@ -413,7 +520,7 @@ def kanal_var() -> bool:
                 or (os.environ.get("EMAIL_ADRES") and os.environ.get("EMAIL_UYGULAMA_SIFRESI")))
 
 
-def calistir(deneme: bool = False, bugun: dt.date | None = None) -> int:
+def calistir(deneme: bool = False, bugun: dt.date | None = None, ozet_zorla: bool = False) -> int:
     if not deneme and not kanal_var():
         # Kanal kurulmadan ilanlar "görüldü" sayılırsa, kurulumdan sonra bildirilmezler.
         print("UYARI: Telegram veya e-posta ayarlanmamış; deneme modunda çalışılıyor, hiçbir şey kaydedilmiyor.")
@@ -443,6 +550,9 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None) -> int:
     print(f"{len(yeniler)} yeni üniversite ilanı bulundu.")
 
     mesajlar, okunamayan = [], []
+    hafta = durum.setdefault("hafta", {"baslangic": durum.get("son_ozet") or bugun.isoformat(),
+                                       "taranan": 0, "eslesen": 0, "okunamayan": 0})
+    bulunanlar = durum.setdefault("bulunanlar", [])
     for sira, ilan in enumerate(yeniler, 1):
         print(f"  [{sira}/{len(yeniler)}] {ilan.kurum} ({ilan.anahtar})")
         try:
@@ -451,18 +561,26 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None) -> int:
             print(f"Okunamadı ({ilan.anahtar}): {hata}", file=sys.stderr)
             metin = ""
         sonuc = eslestir(metin, ayar)
+        hafta["taranan"] += 1
+        kayit = {"anahtar": ilan.anahtar, "kurum": ilan.kurum, "url": ilan.url, "tarih": ilan.tarih,
+                 "bulundu": bugun.isoformat(), "son": None, "ozette": False}
+        if sonuc.eslesti:
+            hafta["eslesen"] += 1
         if sonuc.eslesti and (sonuc.iptal or sonuc.duzeltme):
             mesajlar.append(ilan_mesaji(ilan, sonuc))
+            bulunanlar.append({**kayit, "tur": "iptal" if sonuc.iptal else "duzeltme"})
         elif sonuc.eslesti:
             yayim = dt.datetime.strptime(ilan.tarih, "%d.%m.%Y").date()
             son, hesaplandi = son_basvuru_tarihi(metin, yayim, " ".join(sonuc.satirlar))
             mesajlar.append(ilan_mesaji(ilan, sonuc, son, hesaplandi, bugun))
+            bulunanlar.append({**kayit, "tur": "ilan", "son": son.isoformat() if son else None})
             if son:
                 durum.setdefault("hatirlatmalar", []).append(
                     {"anahtar": ilan.anahtar, "kurum": ilan.kurum, "url": ilan.url,
                      "son": son.isoformat(), "gonderildi": False})
         elif sonuc.okunamadi:
             okunamayan.append(ilan)
+            hafta["okunamayan"] += 1
         durum["gorulen"].append(ilan.anahtar)
         time.sleep(0.5)
 
@@ -486,9 +604,15 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None) -> int:
     if okunamayan and ayar.get("okunamayanlari_bildir", True):
         mesajlar.append(okunamayan_mesaji(okunamayan))
 
+    ozet = None
+    if ozet_zorla or ozet_zamani_mi(ayar, durum, bugun):
+        ozet = haftalik_ozet_mesaji(durum, bugun)
+        ozet_sonrasi_temizle(durum, bugun)
+    bulunanlari_buda(durum, bugun)
+
     if deneme:
-        for m in mesajlar:
-            print("-" * 60 + "\n" + re.sub(r"<[^>]+>", "", m))
+        for m in mesajlar + ([ozet] if ozet else []):
+            print("-" * 60 + "\n" + html.unescape(re.sub(r"<[^>]+>", "", m)))
         return 0
 
     for m in mesajlar:
@@ -500,6 +624,9 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None) -> int:
         if all(m.startswith("⏰ <b>HATIRLATMA") for m in mesajlar):
             konu = "Hatırlatma: Arş. Gör. son başvuru yaklaşıyor"
         eposta_gonder(konu, govde)
+    if ozet:
+        telegram_gonder(ozet)
+        eposta_gonder("Haftalık özet: Arş. Gör. ilanları", ozet.replace("\n", "<br>"))
     durum_yaz(durum)
     return 0
 
@@ -508,6 +635,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--deneme", action="store_true")
     p.add_argument("--test-bildirimi", action="store_true")
+    p.add_argument("--haftalik-ozet", action="store_true")
     a = p.parse_args()
     if a.test_bildirimi:
         eposta_kontrol()
@@ -515,4 +643,4 @@ if __name__ == "__main__":
         eposta_gonder("Arş. Gör. ilan takip - test", "✅ Sistem çalışıyor. Bildirimler bu adrese gelecek.")
         print("Test bildirimi gönderildi (ayarlanan kanallara).")
         sys.exit(0)
-    sys.exit(calistir(deneme=a.deneme))
+    sys.exit(calistir(deneme=a.deneme, ozet_zorla=a.haftalik_ozet))

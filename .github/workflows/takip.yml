@@ -14,6 +14,7 @@ on:
           - normal
           - deneme
           - test_bildirimi
+          - haftalik_ozet
 
 permissions:
   contents: write
@@ -44,6 +45,8 @@ jobs:
         run: |
           if [ "${{ inputs.mod }}" = "test_bildirimi" ]; then
             python -u takip.py --test-bildirimi
+          elif [ "${{ inputs.mod }}" = "haftalik_ozet" ]; then
+            python -u takip.py --haftalik-ozet
           elif [ "${{ inputs.mod }}" = "deneme" ]; then
             python -u takip.py --deneme
           else

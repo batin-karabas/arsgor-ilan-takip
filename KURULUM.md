@@ -81,12 +81,17 @@ Büyük/küçük harf ve Türkçe karakter farkı önemsizdir (`TARLA BİTKİLER
 - **Son başvuru tarihi ve hatırlatma:** Her bildirimde son başvuru tarihi ve kalan gün yazar. Tarih ilanda
   açıkça yoksa "yayım tarihinden itibaren 15 gün" gibi ifadelerden hesaplanır (bu durumda mesajda belirtilir).
   Son başvurudan 3 gün önce ayrıca hatırlatma e-postası gelir (`hatirlatma_gun` ile değiştirilebilir, 0 = kapalı).
+- **Haftalık özet:** Her pazar sabahı Telegram'a ve e-postanıza 📊 bir özet gelir: hafta boyunca kaç ilan
+  tarandığı, bölümlerinize uyan ilanlar, başvurusu hâlâ açık olanlar (son tarihe göre sıralı) ve son başvuru
+  tarihi okunamayanlar. O hafta hiç ilan çıkmasa da özet gelir; böylece sistemin çalıştığını anlarsınız.
+  Günü `haftalik_ozet_gunu` ile değiştirebilirsiniz (`kapali` = gönderilmez). Özeti hemen görmek için
+  **Actions → Run workflow** ile **mod** `haftalik_ozet` seçin.
 - **İptal / düzeltme ilanları:** Takip ettiğiniz bölümlerle ilgili iptal veya düzeltme ilanları ❌ / ✏️ ile bildirilir.
 - **Kapsam:** Resmî Gazete'de yayımlanmayıp yalnızca üniversitenin kendi sitesinde veya ilan.gov.tr'de
   yayımlanan ilanlar kaçabilir. (ilan.gov.tr otomatik erişime izin vermiyor.)
 - **Hata olursa:** Resmî Gazete'ye ulaşılamazsa çalışma kırmızı ✗ ile biter ve GitHub size otomatik e-posta atar.
 - **60 gün kuralı:** GitHub, 60 gün boyunca hiç değişiklik olmayan depolarda zamanlanmış çalışmaları
-  durdurur. Sistem yeni ilan gördükçe kayıt dosyasını güncellediği için bu genelde sorun olmaz.
+  durdurur. Sistem yeni ilan gördükçe ve her haftalık özette kayıt dosyasını güncellediği için bu genelde sorun olmaz.
   Durursa **Actions** sekmesindeki **Enable workflow** düğmesine basmanız yeterlidir.
 - **Son başvuru tarihleri:** Bildirim yalnızca bir uyarıdır. Kesin şartlar ve tarihler için her zaman
   ilanın aslına ve Resmî Gazete'ye bakın.

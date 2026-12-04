@@ -135,7 +135,7 @@ class SayfaTest(unittest.TestCase):
         self.assertEqual(ilanlar[0].kurum, "Bartın Üniversitesi Rektörlüğünden")
 
 
-class AkisTest(unittest.TestCase):
+class AkisTabani(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(self.id().split(".")[-1] + "_durum.json")
         self.addCleanup(lambda: self.tmp.unlink(missing_ok=True))
@@ -158,6 +158,8 @@ class AkisTest(unittest.TestCase):
             takip.calistir(bugun=bugun)
         return tg, ep
 
+
+class AkisTest(AkisTabani):
     def test_uyan_ilan_ve_okunamayan_ozet_bir_kez_bildirilir(self):
         tg, ep = self._calistir()
         self.assertEqual(tg.call_count, 2)
@@ -194,6 +196,62 @@ class AkisTest(unittest.TestCase):
     def test_okunamayan_bildirimi_kapatilabilir(self):
         tg, _ = self._calistir({**AYAR, "okunamayanlari_bildir": False})
         self.assertEqual(tg.call_count, 1)
+
+
+class HaftalikOzetTest(AkisTabani):
+    # 04.12.2026 cuma, 06.12.2026 pazar
+    def test_ozet_gununde_bir_kez_gelir(self):
+        tg, ep = self._calistir()  # cuma: özet yok
+        self.assertNotIn("HAFTALIK", " ".join(c[0][0] for c in tg.call_args_list))
+
+        tg, ep = self._calistir(bugun=dt.date(2026, 12, 6))  # pazar
+        self.assertEqual(tg.call_count, 1)
+        ozet = tg.call_args[0][0]
+        self.assertIn("HAFTALIK ÖZET", ozet)
+        self.assertIn("Taranan yeni üniversite ilanı: 3", ozet)
+        self.assertIn("bölümlerinize uyan: 1", ozet)
+        self.assertIn("okunamayan: 1", ozet)
+        self.assertIn("Bu hafta bulunan ilanlar", ozet)
+        self.assertIn("A Üniversitesi", ozet)
+        self.assertIn("18.12 — ", ozet)  # başvurusu açık olanlar
+        self.assertIn("12 gün kaldı", ozet)
+        self.assertEqual(ep.call_args[0][0], "Haftalık özet: Arş. Gör. ilanları")
+
+        tg, _ = self._calistir(bugun=dt.date(2026, 12, 6))  # aynı gün ikinci çalışma
+        self.assertEqual(tg.call_count, 0)
+
+        tg, _ = self._calistir(bugun=dt.date(2026, 12, 13))  # sonraki pazar
+        ozet = tg.call_args[0][0]
+        self.assertIn("Taranan yeni üniversite ilanı: 0", ozet)
+        self.assertIn("yeni ilan çıkmadı", ozet)
+        self.assertIn("A Üniversitesi", ozet)  # hâlâ başvurusu açık
+
+        tg, _ = self._calistir(bugun=dt.date(2026, 12, 20))  # son tarih geçti
+        self.assertNotIn("A Üniversitesi", tg.call_args[0][0])
+
+    def test_kapatilabilir(self):
+        self._calistir()
+        tg, _ = self._calistir({**AYAR, "haftalik_ozet_gunu": "kapalı"}, bugun=dt.date(2026, 12, 6))
+        self.assertEqual(tg.call_count, 0)
+
+    def test_gun_ayari(self):
+        self.assertEqual(takip.ozet_gunu({"haftalik_ozet_gunu": "Çarşamba"}), 2)
+        self.assertEqual(takip.ozet_gunu({}), 6)
+        self.assertIsNone(takip.ozet_gunu({"haftalik_ozet_gunu": False}))
+
+    def test_uzun_ozet_telegram_sinirini_asmaz(self):
+        url = takip.RG + "/2026/12/20261204-4-10.pdf"
+        bulunanlar = [{"anahtar": f"{i}.pdf", "kurum": f"Uzun Adlı Bir Teknik Üniversitesi {i} Rektörlüğünden",
+                       "url": url, "tarih": "04.12.2026", "bulundu": "2026-12-04", "tur": "ilan",
+                       "son": "2026-12-18" if i % 2 else None} for i in range(60)]
+        ozet = takip.haftalik_ozet_mesaji({"bulunanlar": bulunanlar}, dt.date(2026, 12, 6))
+        self.assertLessEqual(len(ozet), 4000)
+        self.assertIn("ilan daha", ozet)
+
+    def test_kacirilan_gun_telafi_edilir(self):
+        durum = {"son_ozet": "2026-11-29"}
+        self.assertTrue(takip.ozet_zamani_mi({}, durum, dt.date(2026, 12, 7)))  # pazartesi
+        self.assertFalse(takip.ozet_zamani_mi({}, durum, dt.date(2026, 12, 4)))
 
 
 if __name__ == "__main__":
