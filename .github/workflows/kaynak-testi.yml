@@ -9,15 +9,19 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           set +e
+          pip install -q pypdf
           UA="arsgor-ilan-takip/1.0 (kisisel ilan bildirim betigi)"
           mkdir -p out
-          for d in 20261204 20261203 20261202; do
+          for d in 20261204 20261203 20261202 20261201 20261128; do
             y=${d:0:4}; m=${d:4:2}
-            curl -s -m 40 -A "$UA" -o out/$d-ana.htm "https://www.resmigazete.gov.tr/eskiler/$y/$m/$d.htm"
-            curl -s -m 40 -A "$UA" -o out/$d-ilan.htm "https://www.resmigazete.gov.tr/ilanlar/eskiilanlar/$y/$m/$d.htm"
-            for i in 1 2 3 4 5 6 7; do
-              curl -s -m 40 -A "$UA" -o out/$d-ilan-$i.htm "https://www.resmigazete.gov.tr/ilanlar/eskiilanlar/$y/$m/$d-$i.htm"
-            done
+            curl -s -m 40 -A "$UA" -o /tmp/l.htm "https://www.resmigazete.gov.tr/ilanlar/eskiilanlar/$y/$m/$d-4.htm"
+            iconv -f windows-1254 -t utf-8 /tmp/l.htm | grep -oE "$d-4-[0-9]+\.pdf\">[^<]*Üniversitesi" | cut -d'"' -f1 | sort -u > /tmp/pdfs.txt
+            while read p; do
+              curl -s -m 60 -A "$UA" -o out/$p "https://www.resmigazete.gov.tr/ilanlar/eskiilanlar/$y/$m/$p"
+              python -c "import sys,pypdf;r=pypdf.PdfReader(sys.argv[1]);open(sys.argv[1]+'.txt','w').write('\n'.join((p.extract_text() or '') for p in r.pages))" out/$p
+              rm -f out/$p
+              sleep 1
+            done < /tmp/pdfs.txt
           done
           ls -la out
           git config user.name bot; git config user.email bot@users.noreply.github.com
