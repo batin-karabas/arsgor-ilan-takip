@@ -70,6 +70,37 @@ class EslestirTest(unittest.TestCase):
         self.assertTrue(takip.eslestir(metin, AYAR).eslesti)
 
 
+class SonBasvuruTest(unittest.TestCase):
+    Y = dt.date(2026, 12, 3)
+
+    def test_acik_tarih(self):
+        self.assertEqual(takip.son_basvuru_tarihi("Son Başvuru Tarihi : 17.12.2026", self.Y),
+                         (dt.date(2026, 12, 17), False))
+
+    def test_yayim_tarihi_son_basvuru_sanilmaz(self):
+        metin = "İlan Başlama ve Bitiş Tarihi : 03.12.2026-17.12.2026"
+        self.assertEqual(takip.son_basvuru_tarihi(metin, self.Y), (dt.date(2026, 12, 17), False))
+
+    def test_yazi_ile_tarih(self):
+        self.assertEqual(takip.son_basvuru_tarihi("son başvuru tarihi 18 Aralık 2026", self.Y)[0],
+                         dt.date(2026, 12, 18))
+
+    def test_gun_sayisindan_hesap(self):
+        for metin in ["yayım tarihinden itibaren 15 gündür",
+                      "yayımlandığı tarihten itibaren (ilanın yayımlandığı tarih dahil) 15 (on beş) gündür",
+                      "yayım tarihinden itibaren on beşinci günü mesai bitimidir"]:
+            self.assertEqual(takip.son_basvuru_tarihi(metin, self.Y), (dt.date(2026, 12, 17), True), metin)
+
+    def test_is_gunu_hesaplanmaz(self):
+        self.assertEqual(takip.son_basvuru_tarihi("yayım tarihinden itibaren 10 iş günüdür", self.Y),
+                         (None, False))
+
+    def test_iptal_ilani(self):
+        s = takip.eslestir("İPTAL İLANI\n" + ZIRAAT_ILANI, AYAR)
+        self.assertTrue(s.iptal)
+        self.assertIn("İPTAL", takip.ilan_mesaji(takip.Ilan("x", "X Üni", "u", "03.12.2026"), s))
+
+
 class SayfaTest(unittest.TestCase):
     def test_universite_ilanlari_ayiklanir(self):
         with mock.patch.object(takip, "cesitli_ilanlar_sayfasi",
@@ -85,13 +116,13 @@ class AkisTest(unittest.TestCase):
         self.tmp = Path(self.id().split(".")[-1] + "_durum.json")
         self.addCleanup(lambda: self.tmp.unlink(missing_ok=True))
 
-    def _calistir(self, ayar=AYAR):
+    def _calistir(self, ayar=AYAR, bugun=dt.date(2026, 12, 4)):
         ilanlar = {
             dt.date(2026, 12, 4): [takip.Ilan("a.pdf", "A Üniversitesi", "http://x/a.pdf", "04.12.2026"),
                                    takip.Ilan("b.pdf", "B Üniversitesi", "http://x/b.pdf", "04.12.2026")],
             dt.date(2026, 12, 3): [takip.Ilan("c.pdf", "C Üniversitesi", "http://x/c.pdf", "03.12.2026")],
         }
-        metinler = {"a.pdf": ZIRAAT_ILANI, "b.pdf": BASKA_ALAN, "c.pdf": ""}
+        metinler = {"a.pdf": ZIRAAT_ILANI + "\nSon Başvuru Tarihi: 18.12.2026", "b.pdf": BASKA_ALAN, "c.pdf": ""}
         with mock.patch.object(takip, "DURUM_DOSYASI", self.tmp), \
              mock.patch.object(takip.yaml, "safe_load", return_value=ayar), \
              mock.patch.object(takip, "universite_ilanlari", side_effect=lambda g: ilanlar.get(g, [])), \
@@ -100,7 +131,7 @@ class AkisTest(unittest.TestCase):
              mock.patch.object(takip, "eposta_gonder") as ep, \
              mock.patch.object(takip, "kanal_var", return_value=True), \
              mock.patch.object(takip.time, "sleep"):
-            takip.calistir(bugun=dt.date(2026, 12, 4))
+            takip.calistir(bugun=bugun)
         return tg, ep
 
     def test_uyan_ilan_ve_okunamayan_ozet_bir_kez_bildirilir(self):
@@ -112,8 +143,22 @@ class AkisTest(unittest.TestCase):
         self.assertEqual(ep.call_count, 1)
         self.assertEqual(sorted(json.loads(self.tmp.read_text())["gorulen"]), ["a.pdf", "b.pdf", "c.pdf"])
 
+        self.assertIn("Son başvuru: 18.12.2026", tg.call_args_list[0][0][0])
+        self.assertIn("14 gün kaldı", tg.call_args_list[0][0][0])
+
         tg2, ep2 = self._calistir()
         self.assertEqual((tg2.call_count, ep2.call_count), (0, 0))
+
+        # Son başvurudan 3 gün önce tek bir hatırlatma
+        tg3, ep3 = self._calistir(bugun=dt.date(2026, 12, 15))
+        self.assertEqual(tg3.call_count, 1)
+        self.assertIn("HATIRLATMA", tg3.call_args[0][0])
+        self.assertIn("Hatırlatma", ep3.call_args[0][0])
+        tg4, _ = self._calistir(bugun=dt.date(2026, 12, 16))
+        self.assertEqual(tg4.call_count, 0)
+        # Süresi geçince kayıttan silinir
+        self._calistir(bugun=dt.date(2026, 12, 19))
+        self.assertEqual(json.loads(self.tmp.read_text())["hatirlatmalar"], [])
 
     def test_kanal_yoksa_kaydetmez(self):
         with mock.patch.object(takip, "DURUM_DOSYASI", self.tmp), \

@@ -16,8 +16,11 @@ import io
 import json
 import os
 import re
+import shutil
 import smtplib
+import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from email.mime.text import MIMEText
@@ -59,6 +62,8 @@ def html_metin(icerik: str) -> str:
 class Sonuc:
     eslesti: bool
     okunamadi: bool = False
+    iptal: bool = False
+    duzeltme: bool = False
     satirlar: list[str] = field(default_factory=list)
 
 
@@ -102,7 +107,64 @@ def eslestir(metin: str, ayar: dict) -> Sonuc:
         ozet = ("…" if bas else "") + duz[bas:bas + 280] + ("…" if bas + 280 < len(duz) else "")
         if ozet not in bulunan:
             bulunan.append(ozet)
-    return Sonuc(bool(bulunan), satirlar=bulunan)
+    bas = normalize(metin)[:600]
+    return Sonuc(bool(bulunan), satirlar=bulunan, iptal="iptal ilan" in bas,
+                 duzeltme="duzeltme ilan" in bas)
+
+
+# ----------------------------------------------------------------- son başvuru tarihi
+
+_AYLAR = {"ocak": 1, "subat": 2, "mart": 3, "nisan": 4, "mayis": 5, "haziran": 6, "temmuz": 7,
+          "agustos": 8, "eylul": 9, "ekim": 10, "kasim": 11, "aralik": 12}
+_TARIH = r"(\d{1,2})\s*[./-]\s*(\d{1,2})\s*[./-]\s*(\d{4})"
+_TARIH_YAZI = r"(\d{1,2})\s+(" + "|".join(_AYLAR) + r")\s+(\d{4})"
+_SAYI_YAZI = {"on bes": 15, "yirmi": 20, "on": 10, "otuz": 30, "yedi": 7}
+
+
+def _tarih(g, a, y) -> dt.date | None:
+    try:
+        ay = int(a) if str(a).isdigit() else _AYLAR[a]
+        return dt.date(int(y), ay, int(g))
+    except (ValueError, KeyError):
+        return None
+
+
+def son_basvuru_tarihi(metin: str, yayim: dt.date, oncelikli: str = "") -> tuple[dt.date | None, bool]:
+    """(tarih, hesaplandı_mı) döndürür.
+
+    Önce açık yazılmış tarihlere bakar ('Son Başvuru Tarihi: 16.12.2026',
+    '(02.12.2026-16.12.2026)'); yoksa 'yayım tarihinden itibaren 15 gün'
+    ifadesinden hesaplar. 'oncelikli' (eşleşen kadro satırı) içinde tarih varsa o kullanılır.
+    """
+    def acik_tarihler(n: str) -> list[dt.date]:
+        bulunan = []
+        anahtar = r"(son basvuru tarih\w*|basvuru bitis tarih\w*|bitis tarih\w*|son basvuru)"
+        for m in re.finditer(anahtar + r".{0,40}?(" + _TARIH + "|" + _TARIH_YAZI + ")", n):
+            g = m.groups()
+            t = _tarih(*g[2:5]) if g[2] else _tarih(*g[5:8])
+            if t:
+                bulunan.append(t)
+        for m in re.finditer(_TARIH + r"\s*[-–]\s*" + _TARIH, n):  # tarih aralığı
+            bas, son = _tarih(*m.groups()[:3]), _tarih(*m.groups()[3:])
+            if bas and son and 0 < (son - bas).days <= 60:
+                bulunan.append(son)
+        mantikli = [t for t in bulunan if 3 <= (t - yayim).days <= 90]
+        return mantikli
+
+    for kaynak in (oncelikli, metin):
+        tarihler = acik_tarihler(normalize(kaynak)) if kaynak else []
+        if tarihler:
+            return min(tarihler), False
+
+    n = normalize(metin)
+    m = re.search(r"(yayim|yayin|ilan)\w*\s+tarih\w*\s+itibaren\s+(?:\([^)]{0,50}\)\s*)?"
+                  r"\(?(?P<sayi>\d{1,2}|on bes|yirmi|otuz|on|yedi)\)?"
+                  r"(?:\s*\(\w+(?:\s\w+)?\))?\s*(?:inci|nci|uncu|\.)?\s*(?P<is>is\s*)?gun", n)
+    if m and not m.group("is"):  # iş günü hesaplanmaz; takvim günü varsayılır
+        sayi = m.group("sayi")
+        gun = int(sayi) if sayi.isdigit() else _SAYI_YAZI[sayi]
+        return yayim + dt.timedelta(days=gun - 1), True
+    return None, False
 
 
 # ----------------------------------------------------------------- Resmî Gazete
@@ -157,13 +219,35 @@ def universite_ilanlari(gun: dt.date) -> list[Ilan]:
     return ilanlar
 
 
+def ocr_metni(pdf: bytes, en_fazla_sayfa: int = 12) -> str:
+    """Resim olarak yüklenmiş PDF'i Türkçe metin tanıma ile okur (tesseract gerekir)."""
+    if not (shutil.which("pdftoppm") and shutil.which("tesseract")):
+        return ""
+    with tempfile.TemporaryDirectory() as klasor:
+        pdf_yolu = Path(klasor) / "ilan.pdf"
+        pdf_yolu.write_bytes(pdf)
+        subprocess.run(["pdftoppm", "-r", "250", "-gray", "-png", "-l", str(en_fazla_sayfa),
+                        str(pdf_yolu), str(Path(klasor) / "s")], check=False, timeout=300,
+                       capture_output=True)
+        parcalar = []
+        for resim in sorted(Path(klasor).glob("s*.png")):
+            sonuc = subprocess.run(["tesseract", str(resim), "-", "-l", "tur", "--psm", "4"],
+                                   capture_output=True, text=True, timeout=300, check=False)
+            parcalar.append(sonuc.stdout)
+        return "\n".join(parcalar)
+
+
 def ilan_metni(ilan: Ilan) -> str:
     r = _get(ilan.url)
     if r is None:
         return ""
     if ilan.url.lower().endswith(".pdf"):
         okuyucu = pypdf.PdfReader(io.BytesIO(r.content))
-        return "\n".join((s.extract_text() or "") for s in okuyucu.pages)
+        metin = "\n".join((s.extract_text() or "") for s in okuyucu.pages)
+        sayfa_basi = len(normalize(metin)) / max(1, len(okuyucu.pages))
+        if sayfa_basi < 250:  # taranmış resim (ya da yalnızca başlıkları okunan sayfalar): OCR
+            metin = ocr_metni(r.content) or metin
+        return metin
     metin = r.content.decode("windows-1254", "replace")
     metin = re.sub(r"(?i)<br\s*/?>|</p>|</tr>", "\n", metin)
     return "\n".join(html_metin(s) for s in metin.splitlines())
@@ -234,16 +318,47 @@ def eposta_kontrol() -> None:
             print(f"[{yontem}] Hata: {type(h).__name__}: {h}")
 
 
-def ilan_mesaji(ilan: Ilan, sonuc: Sonuc) -> str:
+def kalan_gun_yazisi(son: dt.date, bugun: dt.date) -> str:
+    kalan = (son - bugun).days
+    if kalan < 0:
+        return "süresi geçti"
+    return "bugün son gün!" if kalan == 0 else f"{kalan} gün kaldı"
+
+
+def ilan_mesaji(ilan: Ilan, sonuc: Sonuc, son: dt.date | None = None, hesaplandi: bool = False,
+                bugun: dt.date | None = None) -> str:
     e = html.escape
+    if sonuc.iptal or sonuc.duzeltme:
+        baslik = "❌ <b>İPTAL İLANI" if sonuc.iptal else "✏️ <b>DÜZELTME İLANI"
+        aciklama = ("Daha önce yayımlanan bir ilandaki şu kadro(lar) iptal edildi:" if sonuc.iptal
+                    else "Daha önce yayımlanan bir ilanda şu kadro(lar) için düzeltme yapıldı:")
+        return "\n".join([f"{baslik} — {e(ilan.kurum)}</b>",
+                          f"📅 Resmî Gazete: {e(ilan.tarih)}", aciklama]
+                         + [f"• {e(x)}" for x in sonuc.satirlar[:6]]
+                         + [f'🔗 <a href="{e(ilan.url)}">İlanı aç</a>'])
     parcalar = [f"🎓 <b>{e(ilan.kurum)}</b> — Arş. Gör. ilanı",
                 f"📅 Resmî Gazete: {e(ilan.tarih)}"]
+    if son:
+        not_ = " (yayım tarihinden hesaplandı, ilandan teyit edin)" if hesaplandi else ""
+        parcalar.append(f"⏰ <b>Son başvuru: {son:%d.%m.%Y}</b> — "
+                        f"{kalan_gun_yazisi(son, bugun or dt.date.today())}{e(not_)}")
+    else:
+        parcalar.append("⏰ Son başvuru tarihi okunamadı, ilandan kontrol edin.")
     for satir in sonuc.satirlar[:6]:
         parcalar.append(f"• {e(satir)}")
     if len(sonuc.satirlar) > 6:
         parcalar.append(f"… ve {len(sonuc.satirlar) - 6} kadro daha")
     parcalar.append(f'🔗 <a href="{e(ilan.url)}">İlanı aç</a>')
     return "\n".join(parcalar)
+
+
+def hatirlatma_mesaji(h: dict, bugun: dt.date) -> str:
+    e = html.escape
+    son = dt.date.fromisoformat(h["son"])
+    return (f"⏰ <b>HATIRLATMA: Son başvuruya {kalan_gun_yazisi(son, bugun)}</b>\n"
+            f"🎓 {e(h['kurum'])} — Arş. Gör. ilanı\n"
+            f"Son başvuru: {son:%d.%m.%Y}\n"
+            f'🔗 <a href="{e(h["url"])}">İlanı aç</a>')
 
 
 def okunamayan_mesaji(ilanlar: list[Ilan]) -> str:
@@ -280,7 +395,8 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None) -> int:
     ayar = yaml.safe_load(AYAR_DOSYASI.read_text(encoding="utf-8"))
     durum = durum_oku()
     ilk_calisma = not durum["gorulen"]
-    gorulen = set(durum["gorulen"])
+    # Deneme modu hiçbir şey kaydetmez; son günlerin tüm ilanlarını gösterir
+    gorulen = set() if deneme else set(durum["gorulen"])
     bugun = bugun or dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).date()
 
     yeniler: list[Ilan] = []
@@ -299,8 +415,16 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None) -> int:
             print(f"Okunamadı ({ilan.anahtar}): {hata}", file=sys.stderr)
             metin = ""
         sonuc = eslestir(metin, ayar)
-        if sonuc.eslesti:
+        if sonuc.eslesti and (sonuc.iptal or sonuc.duzeltme):
             mesajlar.append(ilan_mesaji(ilan, sonuc))
+        elif sonuc.eslesti:
+            yayim = dt.datetime.strptime(ilan.tarih, "%d.%m.%Y").date()
+            son, hesaplandi = son_basvuru_tarihi(metin, yayim, " ".join(sonuc.satirlar))
+            mesajlar.append(ilan_mesaji(ilan, sonuc, son, hesaplandi, bugun))
+            if son:
+                durum.setdefault("hatirlatmalar", []).append(
+                    {"anahtar": ilan.anahtar, "kurum": ilan.kurum, "url": ilan.url,
+                     "son": son.isoformat(), "gonderildi": False})
         elif sonuc.okunamadi:
             okunamayan.append(ilan)
         durum["gorulen"].append(ilan.anahtar)
@@ -310,6 +434,19 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None) -> int:
     if ilk_calisma and len(mesajlar) > ILK_CALISMA_SINIRI:
         fazla = len(mesajlar) - ILK_CALISMA_SINIRI
         mesajlar = mesajlar[:ILK_CALISMA_SINIRI] + [f"… ve {fazla} ilan daha (ilk tarama)."]
+    # Son başvuru hatırlatmaları
+    kac_gun = int(ayar.get("hatirlatma_gun", 3))
+    kalanlar = []
+    for h in durum.get("hatirlatmalar", []):
+        kalan = (dt.date.fromisoformat(h["son"]) - bugun).days
+        if kalan < 0:
+            continue  # süresi geçenleri sil
+        if not h["gonderildi"] and kalan <= kac_gun and kac_gun > 0:
+            mesajlar.append(hatirlatma_mesaji(h, bugun))
+            h["gonderildi"] = True
+        kalanlar.append(h)
+    durum["hatirlatmalar"] = kalanlar
+
     if okunamayan and ayar.get("okunamayanlari_bildir", True):
         mesajlar.append(okunamayan_mesaji(okunamayan))
 
@@ -323,7 +460,10 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None) -> int:
         time.sleep(1)
     if mesajlar:
         govde = "<br><br>".join(m.replace("\n", "<br>") for m in mesajlar)
-        eposta_gonder("Yeni Arş. Gör. ilanları", govde)
+        konu = "Yeni Arş. Gör. ilanları"
+        if all(m.startswith("⏰ <b>HATIRLATMA") for m in mesajlar):
+            konu = "Hatırlatma: Arş. Gör. son başvuru yaklaşıyor"
+        eposta_gonder(konu, govde)
     durum_yaz(durum)
     return 0
 

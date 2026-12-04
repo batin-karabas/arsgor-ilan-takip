@@ -75,9 +75,13 @@ Büyük/küçük harf ve Türkçe karakter farkı önemsizdir (`TARLA BİTKİLER
 
 ## Bilinmesi gerekenler
 
-- **Resim olarak yüklenen ilanlar:** Bazı üniversiteler ilan PDF'ini taranmış resim olarak yükler. Bu ilanların
-  metni okunamaz. Sistem bunların linklerini tek bir ⚠️ mesajında toplar. Bunu istemiyorsanız
-  `okunamayanlari_bildir: false` yapın.
+- **Resim olarak yüklenen ilanlar:** Bazı üniversiteler ilan PDF'ini taranmış resim olarak yükler. Sistem bunları
+  metin tanıma (OCR) ile okur. Yine de okunamayan olursa linkleri tek bir ⚠️ mesajında gelir
+  (kapatmak için `okunamayanlari_bildir: false`).
+- **Son başvuru tarihi ve hatırlatma:** Her bildirimde son başvuru tarihi ve kalan gün yazar. Tarih ilanda
+  açıkça yoksa "yayım tarihinden itibaren 15 gün" gibi ifadelerden hesaplanır (bu durumda mesajda belirtilir).
+  Son başvurudan 3 gün önce ayrıca hatırlatma e-postası gelir (`hatirlatma_gun` ile değiştirilebilir, 0 = kapalı).
+- **İptal / düzeltme ilanları:** Takip ettiğiniz bölümlerle ilgili iptal veya düzeltme ilanları ❌ / ✏️ ile bildirilir.
 - **Kapsam:** Resmî Gazete'de yayımlanmayıp yalnızca üniversitenin kendi sitesinde veya ilan.gov.tr'de
   yayımlanan ilanlar kaçabilir. (ilan.gov.tr otomatik erişime izin vermiyor.)
 - **Hata olursa:** Resmî Gazete'ye ulaşılamazsa çalışma kırmızı ✗ ile biter ve GitHub size otomatik e-posta atar.

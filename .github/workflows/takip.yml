@@ -31,6 +31,8 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      - name: Metin tanıma (OCR) araçlarını kur
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-tur poppler-utils
       - run: pip install -r requirements.txt
       - name: İlanları kontrol et
         env:

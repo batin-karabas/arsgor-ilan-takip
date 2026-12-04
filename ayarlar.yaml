@@ -40,9 +40,12 @@ bolumler:
   # - "gıda mühendisliği"
   # - "süt teknolojisi"
 
-# Bazı üniversiteler ilanı resim olarak yükler; metni okunamaz.
-# true: bu ilanların linkleri tek bir "kontrol edin" mesajında toplu gönderilir.
+# Resim olarak yüklenen ilanlar metin tanıma (OCR) ile okunur. Buna rağmen
+# okunamayan olursa: true ise linkleri tek bir "kontrol edin" mesajında gönderilir.
 okunamayanlari_bildir: true
+
+# Son başvurudan kaç gün önce hatırlatma e-postası gelsin (0 = hatırlatma yok)
+hatirlatma_gun: 3
 
 # Resmî Gazete'nin son kaç günü taransın (kaçırılan gün olmasın diye 7 önerilir)
 gun_sayisi: 7
