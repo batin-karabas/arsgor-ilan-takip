@@ -5,6 +5,10 @@ Sistem günde 3 kez (09:17, 14:17, 19:17) **Resmî Gazete**'nin "Çeşitli İlâ
 ve **Araştırma Görevlisi** kadrosunun satırında sizin seçtiğiniz bölümlerden biri geçiyorsa
 size **Telegram** ve **e-posta** ile bildirim gönderir. Aynı ilan için ikinci kez bildirim gelmez.
 
+Ayrıca aynı bölümdeki **kamu kurumu personel alım ilanlarını** (bakanlık, belediye, kalkınma ajansı,
+uzman yardımcılığı sınavları vb.) tarar; ziraat mühendisi alımı ya da ziraat fakültesi mezunu şartı
+olanları 🏛️ işaretiyle bildirir.
+
 Toplam kurulum süresi yaklaşık 15 dakikadır. Ücretsizdir.
 
 ---
@@ -87,6 +91,13 @@ Büyük/küçük harf ve Türkçe karakter farkı önemsizdir (`TARLA BİTKİLER
   Günü `haftalik_ozet_gunu` ile değiştirebilirsiniz (`kapali` = gönderilmez). Özeti hemen görmek için
   **Actions → Run workflow** ile **mod** `haftalik_ozet` seçin.
 - **İptal / düzeltme ilanları:** Takip ettiğiniz bölümlerle ilgili iptal veya düzeltme ilanları ❌ / ✏️ ile bildirilir.
+- **Kamu kurumu alımları:** `ayarlar.yaml` içindeki `kamu_bolumler` listesindeki ifadelerden biri,
+  personel alım ya da giriş sınavı ilanında geçerse 🏛️ ile bildirilir (kapatmak için `kamu_ilanlari: false`).
+  Kurumların Resmî Gazete'ye vermeyip yalnızca **Kariyer Kapısı**'nda (kariyerkapisi.gov.tr/isealim)
+  yayımladığı ilanlar bu sistemde görünmez (Kariyer Kapısı'na GitHub sunucularından erişilemediği
+  bildiriliyor). Bunlara ara sıra kariyerkapisi.gov.tr/isealim adresinden bakmanız iyi olur.
+  KPSS ile yapılan merkezi yerleştirmeler (ÖSYM tercih kılavuzları) de kapsam dışıdır. Metni okunamayan kamu
+  ilanları, çoğu ilgisiz olduğu için ayrıca bildirilmez.
 - **Kapsam:** Resmî Gazete'de yayımlanmayıp yalnızca üniversitenin kendi sitesinde veya ilan.gov.tr'de
   yayımlanan ilanlar kaçabilir. (ilan.gov.tr otomatik erişime izin vermiyor.)
 - **Hata olursa:** Resmî Gazete'ye ulaşılamazsa çalışma kırmızı ✗ ile biter ve GitHub size otomatik e-posta atar.

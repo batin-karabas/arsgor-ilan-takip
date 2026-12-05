@@ -134,6 +134,14 @@ class SayfaTest(unittest.TestCase):
         self.assertEqual(ilanlar[0].url, takip.RG + "/2026/12/20261203-4-1.pdf")
         self.assertEqual(ilanlar[0].kurum, "Bartın Üniversitesi Rektörlüğünden")
 
+    def test_kamu_acikken_diger_kurumlar_da_gelir(self):
+        with mock.patch.object(takip, "cesitli_ilanlar_sayfasi",
+                               return_value=(takip.RG + "/2026/12/20261203-4.htm", CESITLI)):
+            ilanlar = takip.cesitli_ilanlar(dt.date(2026, 12, 3), kamu=True)
+        self.assertEqual([(i.anahtar, i.kaynak) for i in ilanlar],
+                         [("20261203-4-1.pdf", "universite"), ("20261203-4-2.pdf", "kamu"),
+                          ("20261203-4-3.pdf", "universite")])
+
 
 class AkisTabani(unittest.TestCase):
     def setUp(self):
@@ -149,7 +157,8 @@ class AkisTabani(unittest.TestCase):
         metinler = {"a.pdf": ZIRAAT_ILANI + "\nSon Başvuru Tarihi: 18.12.2026", "b.pdf": BASKA_ALAN, "c.pdf": ""}
         with mock.patch.object(takip, "DURUM_DOSYASI", self.tmp), \
              mock.patch.object(takip.yaml, "safe_load", return_value=ayar), \
-             mock.patch.object(takip, "universite_ilanlari", side_effect=lambda g: ilanlar.get(g, [])), \
+             mock.patch.object(takip, "cesitli_ilanlar", side_effect=lambda g, kamu=False: [
+                 i for i in ilanlar.get(g, []) if kamu or i.kaynak == "universite"]), \
              mock.patch.object(takip, "ilan_metni", side_effect=lambda i: metinler[i.anahtar]), \
              mock.patch.object(takip, "telegram_gonder", return_value=tg_sonuc) as tg, \
              mock.patch.object(takip, "eposta_gonder", return_value=ep_sonuc) as ep, \
@@ -189,13 +198,112 @@ class AkisTest(AkisTabani):
     def test_kanal_yoksa_kaydetmez(self):
         with mock.patch.object(takip, "DURUM_DOSYASI", self.tmp), \
              mock.patch.object(takip, "kanal_var", return_value=False), \
-             mock.patch.object(takip, "universite_ilanlari", return_value=[]):
+             mock.patch.object(takip, "cesitli_ilanlar", return_value=[]):
             takip.calistir(bugun=dt.date(2026, 12, 4))
         self.assertFalse(self.tmp.exists())
 
     def test_okunamayan_bildirimi_kapatilabilir(self):
         tg, _ = self._calistir({**AYAR, "okunamayanlari_bildir": False})
         self.assertEqual(tg.call_count, 1)
+
+
+KAMU_AYAR = {**AYAR, "kamu_ilanlari": True,
+             "kamu_bolumler": ["ziraat mühendis", "ziraat fakülte", "bitki koruma"]}
+
+BELEDIYE_ILANI = """Mucur Belediye Başkanlığından:
+İLK DEFA ATANMAK ÜZERE MEMUR ALIM İLANI
+Belediye Başkanlığı bünyesinde 657 sayılı Devlet Memurları Kanununa tabi olarak istihdam edilmek üzere
+aşağıda unvanı, sınıfı, derecesi, adedi belirtilen boş kadrolara memur alınacaktır.
+Sıra Sınıfı Unvanı Derece Adet KPSS Puan Türü Nitelikler
+1 TH Mühendis 9 1 KPSSP3 Üniversitelerin Ziraat Mühendisliği bölümünden mezun olmak.
+2 GİH Zabıta Memuru 9 2 KPSSP94 Önlisans mezunu olmak.
+Başvurular 08.12.2026 - 19.12.2026 tarihleri arasında şahsen yapılacaktır.
+Sınav ücreti T.C. Ziraat Bankası hesabına yatırılacaktır.
+""" + "Genel şartlar açıklama satırı.\n" * 10
+
+ZABITA_ILANI = BELEDIYE_ILANI.replace("Ziraat Mühendisliği", "İnşaat Mühendisliği")
+YONETMELIK = BELEDIYE_ILANI.replace("İLK DEFA ATANMAK ÜZERE MEMUR ALIM İLANI", "YÖNETMELİK DEĞİŞİKLİĞİ").replace(
+    "istihdam edilmek üzere", "uygulanmak üzere").replace("memur alınacaktır", "hükümler uygulanır")
+
+
+class KamuEslestirTest(unittest.TestCase):
+    def test_ziraat_muhendisi_kadrosu_bulunur(self):
+        s = takip.eslestir_kamu(BELEDIYE_ILANI, KAMU_AYAR)
+        self.assertTrue(s.eslesti)
+        self.assertEqual(len(s.satirlar), 1)
+        self.assertIn("Ziraat Mühendisliği", s.satirlar[0])
+
+    def test_ziraat_bankasi_eslesmez(self):
+        self.assertFalse(takip.eslestir_kamu(ZABITA_ILANI, KAMU_AYAR).eslesti)
+
+    def test_alim_ilani_degilse_eslesmez(self):
+        self.assertFalse(takip.eslestir_kamu(YONETMELIK, KAMU_AYAR).eslesti)
+
+    def test_fakulte_sarti_bulunur(self):
+        metin = ("Rekabet Kurumu Başkanlığından:\nREKABET UZMAN YARDIMCILIĞI GİRİŞ SINAVI İLANI\n"
+                 "15 kişilik kadro için iktisat, işletme, hukuk ile ziraat fakültelerinden mezun olmak.\n"
+                 + "Açıklama satırı.\n" * 15)
+        self.assertTrue(takip.eslestir_kamu(metin, KAMU_AYAR).eslesti)
+
+    def test_son_basvuru_tarihi_okunur(self):
+        self.assertEqual(takip.son_basvuru_tarihi(BELEDIYE_ILANI, dt.date(2026, 12, 5)),
+                         (dt.date(2026, 12, 19), False))
+
+    def test_kamu_listesi_yoksa_bolumler_kullanilir(self):
+        self.assertTrue(takip.eslestir_kamu(BELEDIYE_ILANI.replace("Ziraat Mühendisliği", "Bitki Koruma"),
+                                            AYAR).eslesti)
+
+
+class KamuAkisTest(AkisTabani):
+    def _calistir_kamu(self, ayar, bugun=dt.date(2026, 12, 5), tg_sonuc=True):
+        ilanlar = [takip.Ilan("u.pdf", "U Üniversitesi", "http://x/u.pdf", "05.12.2026"),
+                   takip.Ilan("k.pdf", "Mucur Belediye Başkanlığından", "http://x/k.pdf", "05.12.2026", "kamu"),
+                   takip.Ilan("z.pdf", "Gerede Belediye Başkanlığından", "http://x/z.pdf", "05.12.2026", "kamu"),
+                   takip.Ilan("r.pdf", "Bir Bakanlıktan", "http://x/r.pdf", "05.12.2026", "kamu")]
+        metinler = {"u.pdf": BASKA_ALAN, "k.pdf": BELEDIYE_ILANI, "z.pdf": ZABITA_ILANI, "r.pdf": ""}
+        with mock.patch.object(takip, "DURUM_DOSYASI", self.tmp), \
+             mock.patch.object(takip.yaml, "safe_load", return_value=ayar), \
+             mock.patch.object(takip, "cesitli_ilanlar", side_effect=lambda g, kamu=False: [
+                 i for i in ilanlar if g == bugun and (kamu or i.kaynak == "universite")]), \
+             mock.patch.object(takip, "ilan_metni", side_effect=lambda i: metinler[i.anahtar]), \
+             mock.patch.object(takip, "telegram_gonder", return_value=tg_sonuc) as tg, \
+             mock.patch.object(takip, "eposta_gonder", return_value=True) as ep, \
+             mock.patch.object(takip, "kanal_var", return_value=True), \
+             mock.patch.object(takip.time, "sleep"):
+            takip.calistir(bugun=bugun)
+        return tg, ep
+
+    def test_kamu_ilani_bildirilir_okunamayan_kamu_ilani_bildirilmez(self):
+        tg, ep = self._calistir_kamu(KAMU_AYAR)
+        self.assertEqual(tg.call_count, 1)
+        mesaj = tg.call_args[0][0]
+        self.assertIn("🏛️", mesaj)
+        self.assertIn("Mucur", mesaj)
+        self.assertIn("kamu personel alımı", mesaj)
+        self.assertIn("Son başvuru: 19.12.2026", mesaj)
+        self.assertIn("kamu", ep.call_args[0][0])
+        durum = json.loads(self.tmp.read_text())
+        self.assertEqual(durum["hatirlatmalar"][0]["kaynak"], "kamu")
+        self.assertEqual(durum["hafta"]["taranan"], 4)
+
+        tg, _ = self._calistir_kamu(KAMU_AYAR, bugun=dt.date(2026, 12, 16))  # hatırlatma
+        self.assertIn("kamu personel alımı", tg.call_args[0][0])
+
+    def test_kapaliysa_kamu_ilanlari_taranmaz(self):
+        tg, _ = self._calistir_kamu({**KAMU_AYAR, "kamu_ilanlari": False})
+        self.assertEqual(tg.call_count, 0)
+        self.assertEqual(json.loads(self.tmp.read_text())["gorulen"], ["u.pdf"])
+
+    def test_sonradan_acilinca_eski_gunler_kamu_icin_taranir(self):
+        bugun = dt.date(2026, 12, 5)
+        self._calistir_kamu({**KAMU_AYAR, "kamu_ilanlari": False}, bugun=bugun)
+        # 5 Aralık artık "eski gün" (geri >= 2) olduğunda kamu taraması açılıyor
+        with mock.patch.object(takip, "cesitli_ilanlar", wraps=lambda g, kamu=False: []) as ci, \
+             mock.patch.object(takip, "DURUM_DOSYASI", self.tmp), \
+             mock.patch.object(takip.yaml, "safe_load", return_value={**KAMU_AYAR, "gun_sayisi": 3}), \
+             mock.patch.object(takip, "kanal_var", return_value=True):
+            takip.calistir(bugun=bugun + dt.timedelta(days=2))
+        self.assertIn(mock.call(bugun, True), ci.call_args_list)
 
 
 class GonderimHatasiTest(AkisTabani):
@@ -282,7 +390,7 @@ class HaftalikOzetTest(AkisTabani):
         self.assertEqual(tg.call_count, 1)
         ozet = tg.call_args[0][0]
         self.assertIn("HAFTALIK ÖZET", ozet)
-        self.assertIn("Taranan yeni üniversite ilanı: 3", ozet)
+        self.assertIn("Taranan yeni ilan: 3", ozet)
         self.assertIn("bölümlerinize uyan: 1", ozet)
         self.assertIn("okunamayan: 1", ozet)
         self.assertIn("Bu hafta bulunan ilanlar", ozet)
@@ -296,7 +404,7 @@ class HaftalikOzetTest(AkisTabani):
 
         tg, _ = self._calistir(bugun=dt.date(2026, 12, 13))  # sonraki pazar
         ozet = tg.call_args[0][0]
-        self.assertIn("Taranan yeni üniversite ilanı: 0", ozet)
+        self.assertIn("Taranan yeni ilan: 0", ozet)
         self.assertIn("yeni ilan çıkmadı", ozet)
         self.assertIn("A Üniversitesi", ozet)  # hâlâ başvurusu açık
 

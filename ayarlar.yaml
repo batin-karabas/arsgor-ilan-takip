@@ -40,6 +40,31 @@ bolumler:
   # - "gıda mühendisliği"
   # - "süt teknolojisi"
 
+# ---------------------------------------------------------------
+#  KAMU KURUMU ALIMLARI (bakanlık, belediye, kalkınma ajansı vb.)
+#  Resmî Gazete'deki personel alım / giriş sınavı ilanlarında aşağıdaki
+#  ifadelerden biri geçerse bildirim gelir (ör. "Mühendis - Ziraat
+#  Mühendisliği bölümünden mezun olmak" ya da uzman yardımcılığı
+#  sınavlarında "... ziraat fakültelerinden mezun olmak").
+#  Kapatmak için: kamu_ilanlari: false
+# ---------------------------------------------------------------
+kamu_ilanlari: true
+
+kamu_bolumler:
+  - "ziraat mühendis"        # "Ziraat Mühendisi" kadrosu, "Ziraat Mühendisliği mezunu"
+  - "ziraat fakülte"         # "ziraat fakültesinden / fakültelerinden mezun"
+  - "ziraat bölüm"
+  - "tarım bilimleri"
+  - "tarım ekonomisi"
+  - "tarla bitkileri"
+  - "bahçe bitkileri"
+  - "bitki koruma"
+  - "toprak bilimi"
+  - "zootekni"
+  - "tarım makineleri"
+  - "biyosistem mühendis"
+  # Tek başına "ziraat" yazmayın: "Ziraat Bankası hesabına" gibi satırlar da eşleşir.
+
 # Resim olarak yüklenen ilanlar metin tanıma (OCR) ile okunur. Buna rağmen
 # okunamayan olursa: true ise linkleri tek bir "kontrol edin" mesajında gönderilir.
 okunamayanlari_bildir: true

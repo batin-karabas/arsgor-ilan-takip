@@ -1,5 +1,7 @@
 """Resmî Gazete'deki üniversite ilanlarını tarar; seçilen bölümlerde
 Araştırma Görevlisi kadrosu olan yeni ilanları Telegram ve/veya e-posta ile bildirir.
+İsteğe bağlı olarak kamu kurumlarının (bakanlık, belediye vb.) personel alım
+ilanlarından seçilen bölümlere uyanları da bildirir.
 
 Kullanım:
     python takip.py                  # normal çalışma
@@ -139,6 +141,40 @@ def eslestir(metin: str, ayar: dict) -> Sonuc:
                  duzeltme="duzeltme ilan" in bas)
 
 
+# Kamu ilanının başında geçerse personel alım ilanı sayılır
+ALIM_IFADESI = re.compile(r"alim ilan|alimi ilan|giris sinavi|yarisma sinav|sinav ilan|personel alim"
+                          r"|isci alim|memur alim|istihdam edilmek|calistirilmak uzere|atanmak uzere"
+                          r"|alinacaktir")
+
+
+def eslestir_kamu(metin: str, ayar: dict) -> Sonuc:
+    """Kamu kurumu ilanı: personel alım ilanıysa ve metinde takip edilen bir bölüm/meslek
+    geçiyorsa eşleşir (unvan aranmaz; 'Ziraat Mühendisi' kadrosu ya da 'ziraat
+    fakültesinden mezun olmak' şartı gibi)."""
+    bolumler = [normalize(b) for b in (ayar.get("kamu_bolumler") or ayar["bolumler"])]
+    tam = normalize(metin)
+    if len(tam) < 300:
+        return Sonuc(eslesti=False, okunamadi=True)
+    if not ALIM_IFADESI.search(tam[:800]):
+        return Sonuc(eslesti=False)
+    satirlar = [re.sub(r"\s+", " ", s).strip() for s in metin.splitlines() if s.strip()]
+    bulunan, son_kullanilan = [], -1
+    for i, satir in enumerate(satirlar):
+        if i <= son_kullanilan:
+            continue  # bir önceki alıntının içinde kaldı
+        if not any(_bas(b, normalize(satir)) >= 0 for b in bolumler):
+            continue
+        duz = " ".join(satirlar[max(0, i - 1):i + 3])
+        n = normalize(duz)
+        konum = min(k for k in (_bas(b, n) for b in bolumler) if k >= 0)
+        bas = max(0, konum - 100)
+        bulunan.append(("…" if bas else "") + duz[bas:bas + 280] + ("…" if bas + 280 < len(duz) else ""))
+        son_kullanilan = i + 2
+    bas = tam[:600]
+    return Sonuc(bool(bulunan), satirlar=bulunan, iptal="iptal ilan" in bas,
+                 duzeltme="duzeltme ilan" in bas)
+
+
 # ----------------------------------------------------------------- son başvuru tarihi
 
 _AYLAR = {"ocak": 1, "subat": 2, "mart": 3, "nisan": 4, "mayis": 5, "haziran": 6, "temmuz": 7,
@@ -202,6 +238,7 @@ class Ilan:
     kurum: str
     url: str
     tarih: str
+    kaynak: str = "universite"  # ya da "kamu"
 
 
 def _get(url: str) -> requests.Response | None:
@@ -228,7 +265,8 @@ def cesitli_ilanlar_sayfasi(gun: dt.date) -> tuple[str, str] | None:
     return None
 
 
-def universite_ilanlari(gun: dt.date) -> list[Ilan]:
+def cesitli_ilanlar(gun: dt.date, kamu: bool = False) -> list[Ilan]:
+    """O günün üniversite ilanları; kamu=True ise diğer kurumların ilanları da."""
     sayfa = cesitli_ilanlar_sayfasi(gun)
     if not sayfa:
         return []
@@ -238,12 +276,20 @@ def universite_ilanlari(gun: dt.date) -> list[Ilan]:
     for href, ic in re.findall(r'(?is)<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', icerik):
         kurum = html_metin(ic)
         n = normalize(kurum)
-        if not ("universite" in n or "teknoloji enstitusu" in n):
-            continue
         dosya = href.rsplit("/", 1)[-1]
+        if "universite" in n or "teknoloji enstitusu" in n:
+            kaynak = "universite"
+        elif kamu and kurum and dosya.lower().endswith((".pdf", ".htm")):
+            kaynak = "kamu"
+        else:
+            continue
         url = href if href.startswith("http") else f"{klasor}/{dosya}"
-        ilanlar.append(Ilan(dosya, kurum.rstrip(":"), url, gun.strftime("%d.%m.%Y")))
+        ilanlar.append(Ilan(dosya, kurum.rstrip(":"), url, gun.strftime("%d.%m.%Y"), kaynak))
     return ilanlar
+
+
+def universite_ilanlari(gun: dt.date) -> list[Ilan]:
+    return cesitli_ilanlar(gun, kamu=False)
 
 
 def ocr_metni(pdf: bytes, en_fazla_sayfa: int = 12) -> str:
@@ -419,7 +465,8 @@ def ilan_mesaji(ilan: Ilan, sonuc: Sonuc, son: dt.date | None = None, hesaplandi
                           f"📅 Resmî Gazete: {e(ilan.tarih)}", aciklama]
                          + [f"• {e(x)}" for x in sonuc.satirlar[:6]]
                          + [f'🔗 <a href="{e(ilan.url)}">İlanı aç</a>'])
-    parcalar = [f"🎓 <b>{e(ilan.kurum)}</b> — Arş. Gör. ilanı",
+    parcalar = [f"🏛️ <b>{e(ilan.kurum)}</b> — kamu personel alımı" if ilan.kaynak == "kamu"
+                else f"🎓 <b>{e(ilan.kurum)}</b> — Arş. Gör. ilanı",
                 f"📅 Resmî Gazete: {e(ilan.tarih)}"]
     if son:
         not_ = " (yayım tarihinden hesaplandı, ilandan teyit edin)" if hesaplandi else ""
@@ -439,8 +486,9 @@ def hatirlatma_mesaji(h: dict, bugun: dt.date) -> str:
     e = html.escape
     son = dt.date.fromisoformat(h["son"])
     return (f"⏰ <b>HATIRLATMA: Son başvuruya {kalan_gun_yazisi(son, bugun)}</b>\n"
-            f"🎓 {e(h['kurum'])} — Arş. Gör. ilanı\n"
-            f"Son başvuru: {son:%d.%m.%Y}\n"
+            + (f"🏛️ {e(h['kurum'])} — kamu personel alımı\n" if h.get("kaynak") == "kamu"
+               else f"🎓 {e(h['kurum'])} — Arş. Gör. ilanı\n")
+            + f"Son başvuru: {son:%d.%m.%Y}\n"
             f'🔗 <a href="{e(h["url"])}">İlanı aç</a>')
 
 
@@ -512,14 +560,15 @@ def _ozet_olustur(durum: dict, bugun: dt.date, sinir: int) -> str:
         return f'<a href="{e(b["url"])}">{e(b["kurum"])}</a>'
 
     p = [f"📊 <b>HAFTALIK ÖZET</b> ({bas_t:%d.%m}–{bugun:%d.%m.%Y})",
-         f"Taranan yeni üniversite ilanı: {hafta.get('taranan', 0)} · "
+         f"Taranan yeni ilan: {hafta.get('taranan', 0)} · "
          f"bölümlerinize uyan: {hafta.get('eslesen', 0)} · okunamayan: {hafta.get('okunamayan', 0)}"]
 
     yeni = [b for b in bulunanlar if not b.get("ozette")]
     if yeni:
         p += ["", "🎓 <b>Bu hafta bulunan ilanlar</b>"]
         etiket = {"iptal": "❌ İPTAL — ", "duzeltme": "✏️ DÜZELTME — "}
-        p += _liste([f"• {etiket.get(b.get('tur'), '')}{baglanti(b)} (RG {e(b['tarih'])})"
+        p += _liste([f"• {etiket.get(b.get('tur'), '')}{'🏛️ ' if b.get('kaynak') == 'kamu' else ''}"
+                     f"{baglanti(b)} (RG {e(b['tarih'])})"
                      + ("" if b.get("tur") in etiket else f" — {tarih_yazisi(b)}") for b in yeni], sinir)
     else:
         p += ["", "Bu hafta bölümlerinize uyan yeni ilan çıkmadı. Sistem düzenli çalışıyor ✅"]
@@ -589,21 +638,26 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None, ozet_zorla: boo
     bugun = bugun or dt.datetime.now(dt.timezone(dt.timedelta(hours=3))).date()
 
     yeniler: list[Ilan] = []
+    kamu = bool(ayar.get("kamu_ilanlari", False))
     taranan = set() if deneme else set(durum.get("taranan_gunler", []))
     for geri in range(int(ayar.get("gun_sayisi", 7))):
         gun = bugun - dt.timedelta(days=geri)
-        if geri >= 2 and gun.isoformat() in taranan:
+        # Kamu taraması sonradan açılırsa eski günler bir kez de kamu ilanları için taransın
+        gun_anahtari = gun.isoformat() + ("+kamu" if kamu else "")
+        if geri >= 2 and gun_anahtari in taranan:
             continue  # eski günler bir kez tam tarandıysa tekrar indirilmez
-        ilanlar = universite_ilanlari(gun)
-        print(f"{gun:%d.%m.%Y}: {len(ilanlar)} üniversite ilanı")
+        ilanlar = cesitli_ilanlar(gun, kamu)
+        kamu_sayisi = sum(i.kaynak == "kamu" for i in ilanlar)
+        print(f"{gun:%d.%m.%Y}: {len(ilanlar) - kamu_sayisi} üniversite ilanı"
+              + (f", {kamu_sayisi} kamu kurumu ilanı" if kamu else ""))
         for ilan in ilanlar:
             if ilan.anahtar not in gorulen:
                 yeniler.append(ilan)
                 gorulen.add(ilan.anahtar)
-        taranan.add(gun.isoformat())
+        taranan.add(gun_anahtari)
     sinir = (bugun - dt.timedelta(days=30)).isoformat()
     durum["taranan_gunler"] = sorted(g for g in taranan if g >= sinir)
-    print(f"{len(yeniler)} yeni üniversite ilanı bulundu.")
+    print(f"{len(yeniler)} yeni ilan bulundu.")
 
     mesajlar, okunamayan = [], []
     hafta = durum.setdefault("hafta", {"baslangic": durum.get("son_ozet") or bugun.isoformat(),
@@ -616,10 +670,10 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None, ozet_zorla: boo
         except Exception as hata:  # tek bir bozuk PDF tüm çalışmayı durdurmasın
             print(f"Okunamadı ({ilan.anahtar}): {hata}", file=sys.stderr)
             metin = ""
-        sonuc = eslestir(metin, ayar)
+        sonuc = eslestir_kamu(metin, ayar) if ilan.kaynak == "kamu" else eslestir(metin, ayar)
         hafta["taranan"] += 1
         kayit = {"anahtar": ilan.anahtar, "kurum": ilan.kurum, "url": ilan.url, "tarih": ilan.tarih,
-                 "bulundu": bugun.isoformat(), "son": None, "ozette": False}
+                 "bulundu": bugun.isoformat(), "son": None, "ozette": False, "kaynak": ilan.kaynak}
         if sonuc.eslesti:
             hafta["eslesen"] += 1
         if sonuc.eslesti and (sonuc.iptal or sonuc.duzeltme):
@@ -633,8 +687,9 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None, ozet_zorla: boo
             if son:
                 durum.setdefault("hatirlatmalar", []).append(
                     {"anahtar": ilan.anahtar, "kurum": ilan.kurum, "url": ilan.url,
-                     "son": son.isoformat(), "gonderildi": False})
-        elif sonuc.okunamadi:
+                     "son": son.isoformat(), "gonderildi": False, "kaynak": ilan.kaynak})
+        elif sonuc.okunamadi and ilan.kaynak == "universite":
+            # Okunamayan kamu ilanları bildirilmez: çoğu ilgisiz (ihale, yönetmelik vb.) olur
             okunamayan.append(ilan)
             hafta["okunamayan"] += 1
         durum["gorulen"].append(ilan.anahtar)
@@ -672,11 +727,14 @@ def calistir(deneme: bool = False, bugun: dt.date | None = None, ozet_zorla: boo
         return 0
 
     konu = "Yeni Arş. Gör. ilanları"
+    if any(m.startswith("🏛️") for m in mesajlar):
+        konu = "Yeni Arş. Gör. / kamu personel ilanları"
     if mesajlar and all(m.startswith("⏰ <b>HATIRLATMA") for m in mesajlar):
         konu = "Hatırlatma: Arş. Gör. son başvuru yaklaşıyor"
     ulasti, bozuk = hepsini_gonder(mesajlar, konu)
     if ozet:
-        ozet_ulasti, ozet_bozuk = hepsini_gonder([ozet], "Haftalık özet: Arş. Gör. ilanları")
+        ozet_ulasti, ozet_bozuk = hepsini_gonder([ozet], "Haftalık özet: Arş. Gör. ve kamu ilanları" if kamu
+                                                else "Haftalık özet: Arş. Gör. ilanları")
         ulasti, bozuk = ulasti and ozet_ulasti, bozuk or ozet_bozuk
 
     if not ulasti:
