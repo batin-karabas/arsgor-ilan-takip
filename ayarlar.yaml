@@ -61,7 +61,7 @@ kamu_bolumler:
   - "bitki koruma"
   - "toprak bilimi"
   - "zootekni"
-  - "tarım makineleri"
+  - "tarım makineleri ve teknolojileri mühendis"  # yalnızca "tarım makineleri" meslek lisesi dalıyla karışır
   - "biyosistem mühendis"
   # Tek başına "ziraat" yazmayın: "Ziraat Bankası hesabına" gibi satırlar da eşleşir.
 

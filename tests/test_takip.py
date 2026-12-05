@@ -249,6 +249,10 @@ class KamuEslestirTest(unittest.TestCase):
         self.assertEqual(takip.son_basvuru_tarihi(BELEDIYE_ILANI, dt.date(2026, 12, 5)),
                          (dt.date(2026, 12, 19), False))
 
+    def test_uzun_tireli_tarih_araligi(self):
+        metin = "Başvuru ve Sınav Takvimi Başvuru Tarihi 24.12.2026 — 14.01.2027 Adaylar"
+        self.assertEqual(takip.son_basvuru_tarihi(metin, dt.date(2026, 12, 4)), (dt.date(2027, 1, 14), False))
+
     def test_kamu_listesi_yoksa_bolumler_kullanilir(self):
         self.assertTrue(takip.eslestir_kamu(BELEDIYE_ILANI.replace("Ziraat Mühendisliği", "Bitki Koruma"),
                                             AYAR).eslesti)

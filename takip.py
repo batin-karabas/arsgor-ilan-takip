@@ -207,7 +207,7 @@ def son_basvuru_tarihi(metin: str, yayim: dt.date, oncelikli: str = "") -> tuple
             t = _tarih(*g[2:5]) if g[2] else _tarih(*g[5:8])
             if t:
                 bulunan.append(t)
-        for m in re.finditer(_TARIH + r"\s*[-–]\s*" + _TARIH, n):  # tarih aralığı
+        for m in re.finditer(_TARIH + r"\s*[-–—]\s*" + _TARIH, n):  # tarih aralığı
             bas, son = _tarih(*m.groups()[:3]), _tarih(*m.groups()[3:])
             if bas and son and 0 < (son - bas).days <= 60:
                 bulunan.append(son)
