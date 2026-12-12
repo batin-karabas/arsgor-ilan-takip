@@ -217,7 +217,11 @@
   "20261212-4-6.pdf",
   "20261212-4-7.pdf",
   "20261212-4-8.pdf",
-  "20261212-4-9.pdf"
+  "20261212-4-9.pdf",
+  "20261213-4-1.pdf",
+  "20261213-4-2.pdf",
+  "20261213-4-3.pdf",
+  "20261213-4-4.pdf"
  ],
  "taranan_gunler": [
   "2026-11-29+kamu",
@@ -233,13 +237,14 @@
   "2026-12-09+kamu",
   "2026-12-10+kamu",
   "2026-12-11+kamu",
-  "2026-12-12+kamu"
+  "2026-12-12+kamu",
+  "2026-12-13+kamu"
  ],
  "hafta": {
-  "baslangic": "2026-12-07",
-  "taranan": 90,
-  "eslesen": 1,
-  "okunamayan": 1
+  "baslangic": "2026-12-14",
+  "taranan": 0,
+  "eslesen": 0,
+  "okunamayan": 0
  },
  "bulunanlar": [
   {
@@ -260,7 +265,7 @@
    "tarih": "07.12.2026",
    "bulundu": "2026-12-07",
    "son": null,
-   "ozette": false,
+   "ozette": true,
    "kaynak": "kamu",
    "tur": "ilan"
   }
@@ -275,5 +280,5 @@
    "kaynak": "kamu"
   }
  ],
- "son_ozet": "2026-12-06"
+ "son_ozet": "2026-12-13"
 }
