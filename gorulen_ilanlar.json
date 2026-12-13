@@ -221,7 +221,19 @@
   "20261213-4-1.pdf",
   "20261213-4-2.pdf",
   "20261213-4-3.pdf",
-  "20261213-4-4.pdf"
+  "20261213-4-4.pdf",
+  "20261214-4-1.pdf",
+  "20261214-4-2.pdf",
+  "20261214-4-3.pdf",
+  "20261214-4-4.pdf",
+  "20261214-4-5.pdf",
+  "20261214-4-6.pdf",
+  "20261214-4-7.pdf",
+  "20261214-4-8.pdf",
+  "20261214-4-9.pdf",
+  "20261214-4-10.pdf",
+  "20261214-4-11.pdf",
+  "20261214-4-12.pdf"
  ],
  "taranan_gunler": [
   "2026-11-29+kamu",
@@ -238,12 +250,13 @@
   "2026-12-10+kamu",
   "2026-12-11+kamu",
   "2026-12-12+kamu",
-  "2026-12-13+kamu"
+  "2026-12-13+kamu",
+  "2026-12-14+kamu"
  ],
  "hafta": {
   "baslangic": "2026-12-14",
-  "taranan": 0,
-  "eslesen": 0,
+  "taranan": 12,
+  "eslesen": 1,
   "okunamayan": 0
  },
  "bulunanlar": [
@@ -268,6 +281,17 @@
    "ozette": true,
    "kaynak": "kamu",
    "tur": "ilan"
+  },
+  {
+   "anahtar": "20261214-4-3.pdf",
+   "kurum": "İpekyolu Kalkınma Ajansından",
+   "url": "https://www.resmigazete.gov.tr/ilanlar/eskiilanlar/2026/12/20261214-4-3.pdf",
+   "tarih": "14.12.2026",
+   "bulundu": "2026-12-14",
+   "son": "2027-01-20",
+   "ozette": false,
+   "kaynak": "kamu",
+   "tur": "ilan"
   }
  ],
  "hatirlatmalar": [
@@ -276,6 +300,14 @@
    "kurum": "Kuzey Anadolu Kalkınma Ajansından",
    "url": "https://www.resmigazete.gov.tr/ilanlar/eskiilanlar/2026/12/20261204-4-17.pdf",
    "son": "2027-01-14",
+   "gonderildi": false,
+   "kaynak": "kamu"
+  },
+  {
+   "anahtar": "20261214-4-3.pdf",
+   "kurum": "İpekyolu Kalkınma Ajansından",
+   "url": "https://www.resmigazete.gov.tr/ilanlar/eskiilanlar/2026/12/20261214-4-3.pdf",
+   "son": "2027-01-20",
    "gonderildi": false,
    "kaynak": "kamu"
   }
