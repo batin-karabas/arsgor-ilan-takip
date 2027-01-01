@@ -618,10 +618,18 @@
   "20261231-4-102.pdf",
   "20261231-4-103.pdf",
   "20261231-4-104.pdf",
-  "20261231-4-105.pdf"
+  "20261231-4-105.pdf",
+  "20270102-4-1.pdf",
+  "20270102-4-2.pdf",
+  "20270102-4-3.pdf",
+  "20270102-4-4.pdf",
+  "20270102-4-5.pdf",
+  "20270102-4-6.pdf",
+  "20270102-4-7.pdf",
+  "20270102-4-8.pdf",
+  "20270102-4-9.pdf"
  ],
  "taranan_gunler": [
-  "2026-12-02+kamu",
   "2026-12-03+kamu",
   "2026-12-04+kamu",
   "2026-12-05+kamu",
@@ -651,11 +659,12 @@
   "2026-12-29+kamu",
   "2026-12-30+kamu",
   "2026-12-31+kamu",
-  "2027-01-01+kamu"
+  "2027-01-01+kamu",
+  "2027-01-02+kamu"
  ],
  "hafta": {
   "baslangic": "2026-12-28",
-  "taranan": 192,
+  "taranan": 201,
   "eslesen": 7,
   "okunamayan": 0
  },
@@ -804,7 +813,7 @@
    "kurum": "Siirt Üniversitesi Rektörlüğünden",
    "url": "https://www.resmigazete.gov.tr/ilanlar/eskiilanlar/2026/12/20261222-4-17.pdf",
    "son": "2027-01-05",
-   "gonderildi": false,
+   "gonderildi": true,
    "kaynak": "universite"
   },
   {
